@@ -56,6 +56,58 @@ export const loginErrorMessage = () => {
 // frame, which is what the embedded Preview is, and a tab opened from that
 // frame cannot reach the Preview either. So in a frame these sign-ins do not
 // start: the page returns with open_in_new_tab, which asks for a new tab.
+const createOAuthNonce = (): string => {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+};
+
+const isAllowedPortalUrl = (url: URL): boolean =>
+  url.protocol === "https:" ||
+  (url.protocol === "http:" && /^(localhost|127\.0\.0\.1)$/.test(url.hostname));
+
+export const hasOAuthPortalConfig = (): boolean => {
+  const oauthPortalUrl = window.__MANUS_CONFIG__?.oauthPortalUrl?.trim();
+  const appId = window.__MANUS_CONFIG__?.projectId?.trim();
+  return Boolean(oauthPortalUrl && appId);
+};
+
+// Re-fetch only the whitelisted public runtime values when config.js failed to
+// load or was served empty from a static build artifact.
+export const ensurePublicLoginConfig = async (): Promise<boolean> => {
+  if (hasOAuthPortalConfig()) return true;
+  try {
+    const response = await fetch("/api/platform/config", {
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+    if (!response.ok) return false;
+    const raw = (await response.json()) as Record<string, unknown> | null;
+    if (!raw || typeof raw !== "object") return false;
+    const nextConfig = {
+      projectId: typeof raw.projectId === "string" ? raw.projectId.trim() : "",
+      oauthPortalUrl:
+        typeof raw.oauthPortalUrl === "string"
+          ? raw.oauthPortalUrl.trim().replace(/\/+$/, "")
+          : "",
+      apiUrl: typeof raw.apiUrl === "string" ? raw.apiUrl.trim() : "",
+      apiBrowserKey:
+        typeof raw.apiBrowserKey === "string" ? raw.apiBrowserKey.trim() : "",
+    };
+    if (!nextConfig.projectId || !nextConfig.oauthPortalUrl) return false;
+    window.__MANUS_CONFIG__ = nextConfig;
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+export const LOGIN_NOT_CONFIGURED_KEY = "تسجيل دخول Manus غير مهيأ";
+
 export const startLogin = (
   provider?: "manus" | "google" | "microsoft" | "github"
 ) => {
@@ -70,22 +122,26 @@ export const startLogin = (
         : "/?login_error=open_in_new_tab";
     return;
   }
-  const oauthPortalUrl = window.__MANUS_CONFIG__?.oauthPortalUrl;
-  const appId = window.__MANUS_CONFIG__?.projectId;
+  const oauthPortalUrl = (window.__MANUS_CONFIG__?.oauthPortalUrl ?? "")
+    .trim()
+    .replace(/\/+$/, "");
+  const appId = (window.__MANUS_CONFIG__?.projectId ?? "").trim();
   if (!oauthPortalUrl || !appId)
-    throw new Error(t("تسجيل دخول Manus غير مهيأ"));
-  const redirectUri = `${window.location.origin}/api/oauth/callback`;
+    throw new Error(t(LOGIN_NOT_CONFIGURED_KEY));
+  const url = new URL(`${oauthPortalUrl}/app-auth`);
+  if (!isAllowedPortalUrl(url))
+    throw new Error(t(LOGIN_NOT_CONFIGURED_KEY));
 
-  const nonce = crypto.randomUUID();
-  document.cookie = `${OAUTH_STATE_COOKIE}=${nonce}; Path=/; Max-Age=1800; SameSite=None; Secure`;
+  const redirectUri = `${window.location.origin}/api/oauth/callback`;
+  const nonce = createOAuthNonce();
   const state = encodeOAuthState({ redirectUri, nonce });
 
-  const url = new URL(`${oauthPortalUrl}/app-auth`);
   url.searchParams.set("appId", appId);
   url.searchParams.set("redirectUri", redirectUri);
   url.searchParams.set("state", state);
   url.searchParams.set("responseType", "code");
   if (provider) url.searchParams.set("provider", provider);
 
+  document.cookie = `${OAUTH_STATE_COOKIE}=${nonce}; Path=/; Max-Age=1800; SameSite=None; Secure`;
   window.location.href = url.toString();
 };

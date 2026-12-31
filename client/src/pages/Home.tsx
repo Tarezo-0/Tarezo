@@ -40,7 +40,12 @@ import {
 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
-import { startLogin } from "@/const";
+import {
+  LOGIN_NOT_CONFIGURED_KEY,
+  ensurePublicLoginConfig,
+  hasOAuthPortalConfig,
+  startLogin,
+} from "@/const";
 import { useTheme } from "@/contexts/ThemeContext";
 import type { Approval, Category, Project } from "@shared/tarezo";
 import { categories } from "@shared/tarezo";
@@ -117,6 +122,7 @@ export default function Home() {
   const verifyFactor = trpc.security.verify.useMutation();
   const disableFactor = trpc.security.disable.useMutation();
   const [mobile, setMobile] = useState(false);
+  const [startingLogin, setStartingLogin] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchText, setSearchText] = useState("");
   const [creation, setCreation] = useState<
@@ -318,16 +324,37 @@ export default function Home() {
           </p>
           <button
             className="btn primary full"
-            onClick={() => {
+            disabled={startingLogin}
+            onClick={async () => {
+              if (startingLogin) return;
               try {
+                if (hasOAuthPortalConfig()) {
+                  startLogin();
+                  return;
+                }
+                setStartingLogin(true);
+                await ensurePublicLoginConfig();
                 startLogin();
-              } catch {
-                toast.error(t("تعذر بدء تسجيل الدخول. أعد تحميل المعاينة."));
+              } catch (error) {
+                const notConfigured = t(LOGIN_NOT_CONFIGURED_KEY);
+                const message =
+                  error instanceof Error && error.message === notConfigured
+                    ? notConfigured
+                    : t("تعذر بدء تسجيل الدخول. أعد تحميل المعاينة.");
+                toast.error(message);
+              } finally {
+                setStartingLogin(false);
               }
             }}
           >
-            {t("دخول المالك")}
-            <ArrowLeft size={16} />
+            {startingLogin ? (
+              <Loader2 className="animate-spin" size={16} />
+            ) : (
+              <>
+                {t("دخول المالك")}
+                <ArrowLeft size={16} />
+              </>
+            )}
           </button>
           <small>{t("لا تسجيل عام · لا تنفيذ قبل الموافقة")}</small>
         </div>
