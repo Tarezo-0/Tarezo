@@ -11,8 +11,13 @@ import { COOKIE_NAME } from "../shared/const";
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 describe("current platform integration", () => {
   it("exposes only named public runtime configuration", () => {
-    const env = { MANUS_PROJECT_ID: "project-test", MANUS_API_KEY: "server-only-test", MANUS_JWT_SECRET: "signing-only-test", DATABASE_URL: "db-only-test", MANUS_API_BROWSER_KEY: "public-browser-test", MANUS_ANALYTICS_ENDPOINT: "https://analytics.example", MANUS_ANALYTICS_WEBSITE_ID: "site-test" };
-    expect(publicPlatformConfig(env)).toMatchObject({ projectId: "project-test", apiBrowserKey: "public-browser-test" });
+    const env = { MANUS_PROJECT_ID: " project-test ", MANUS_OAUTH_PORTAL_URL: " https://portal.example/// ", MANUS_API_KEY: "server-only-test", MANUS_JWT_SECRET: "signing-only-test", DATABASE_URL: "db-only-test", MANUS_API_BROWSER_KEY: "public-browser-test", MANUS_ANALYTICS_ENDPOINT: "https://analytics.example", MANUS_ANALYTICS_WEBSITE_ID: "site-test" };
+    expect(publicPlatformConfig(env)).toEqual({
+      projectId: "project-test",
+      oauthPortalUrl: "https://portal.example",
+      apiUrl: "",
+      apiBrowserKey: "public-browser-test",
+    });
     const script = publicPlatformScript(env);
     for (const value of [env.MANUS_API_KEY, env.MANUS_JWT_SECRET, env.DATABASE_URL]) expect(script).not.toContain(value);
     const appended: unknown[] = [];
@@ -21,6 +26,86 @@ describe("current platform integration", () => {
     expect(appended).toHaveLength(0);
     new Function("window", "document", publicPlatformScript({}))({}, fakeDocument);
     expect(appended).toHaveLength(0);
+  });
+  it("normalizes portal URL, sets matching state cookie, and supports getRandomValues fallback when starting login", async () => {
+    const fakeWindow: {
+      __MANUS_CONFIG__?: Record<string, string>;
+      location: { origin: string; href: string };
+      self: unknown;
+      top: unknown;
+    } = {
+      __MANUS_CONFIG__: {
+        projectId: " proj-123 ",
+        oauthPortalUrl: "https://portal.example///",
+        apiUrl: "",
+        apiBrowserKey: "",
+      },
+      location: { origin: "https://app.example", href: "https://app.example/" },
+      self: null,
+      top: null,
+    };
+    fakeWindow.self = fakeWindow;
+    fakeWindow.top = fakeWindow;
+    const fakeDocument = { cookie: "" };
+    vi.stubGlobal("window", fakeWindow);
+    vi.stubGlobal("document", fakeDocument);
+    vi.stubGlobal("crypto", {
+      getRandomValues: (arr: Uint8Array) => {
+        arr.fill(0xab);
+        return arr;
+      },
+    });
+    const { startLogin, LOGIN_NOT_CONFIGURED_KEY } = await import("../client/src/const");
+    const { OAUTH_STATE_COOKIE, decodeOAuthState } = await import("../shared/const");
+    startLogin();
+    const target = new URL(fakeWindow.location.href);
+    expect(target.origin + target.pathname).toBe("https://portal.example/app-auth");
+    expect(target.searchParams.get("appId")).toBe("proj-123");
+    expect(target.searchParams.get("redirectUri")).toBe("https://app.example/api/oauth/callback");
+    expect(target.searchParams.get("responseType")).toBe("code");
+    const state = decodeOAuthState(target.searchParams.get("state") ?? "");
+    expect(state.nonce).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(fakeDocument.cookie).toContain(`${OAUTH_STATE_COOKIE}=${state.nonce}; Path=/; Max-Age=1800; SameSite=None; Secure`);
+
+    fakeDocument.cookie = "";
+    fakeWindow.location.href = "https://app.example/";
+    fakeWindow.__MANUS_CONFIG__ = {
+      projectId: "proj-123",
+      oauthPortalUrl: "javascript:alert(1)",
+      apiUrl: "",
+      apiBrowserKey: "",
+    };
+    expect(() => startLogin()).toThrow(LOGIN_NOT_CONFIGURED_KEY);
+    expect(fakeDocument.cookie).toBe("");
+    expect(fakeWindow.location.href).toBe("https://app.example/");
+  });
+  it("retries loading only whitelisted public config JSON when window.__MANUS_CONFIG__ is empty", async () => {
+    const fakeWindow: { __MANUS_CONFIG__?: Record<string, string> } = {
+      __MANUS_CONFIG__: { projectId: "", oauthPortalUrl: "", apiUrl: "", apiBrowserKey: "" },
+    };
+    vi.stubGlobal("window", fakeWindow);
+    const request = vi.fn().mockResolvedValueOnce(
+      new Response(JSON.stringify({
+        projectId: " proj-runtime ",
+        oauthPortalUrl: "https://portal.example/",
+        apiUrl: "",
+        apiBrowserKey: "pub",
+        secretField: "must-not-copy",
+      }))
+    );
+    vi.stubGlobal("fetch", request);
+    const { ensurePublicLoginConfig } = await import("../client/src/const");
+    expect(await ensurePublicLoginConfig()).toBe(true);
+    expect(request).toHaveBeenCalledWith("/api/platform/config", {
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+    expect(fakeWindow.__MANUS_CONFIG__).toEqual({
+      projectId: "proj-runtime",
+      oauthPortalUrl: "https://portal.example",
+      apiUrl: "",
+      apiBrowserKey: "pub",
+    });
   });
   it("does not guess a production API when the project environment is absent", async () => {
     vi.stubEnv("MANUS_API_URL", ""); vi.stubEnv("MANUS_API_KEY", "test-only");

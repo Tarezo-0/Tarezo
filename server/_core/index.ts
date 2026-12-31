@@ -3,13 +3,20 @@ import express from "express";
 import { createServer } from "http";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { registerOAuthRoutes } from "./oauth";
-import { publicPlatformScript } from "./publicConfig";
+import { publicPlatformConfig, publicPlatformScript } from "./publicConfig";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
 import { tarezoMutationGuard } from "../mutationGuard";
 
 async function startServer() {
+  const platformConfig = publicPlatformConfig();
+  const missingOAuthVars: string[] = [];
+  if (!platformConfig.projectId) missingOAuthVars.push("MANUS_PROJECT_ID");
+  if (!platformConfig.oauthPortalUrl) missingOAuthVars.push("MANUS_OAUTH_PORTAL_URL");
+  if (missingOAuthVars.length > 0) {
+    console.error(`[OAuth] ERROR: Missing required public login config: ${missingOAuthVars.join(", ")}`);
+  }
   const app = express();
   const server = createServer(app);
   app.disable("x-powered-by");
@@ -22,6 +29,9 @@ async function startServer() {
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
   app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
+  app.get("/api/platform/config", (_req, res) => {
+    res.set("Cache-Control", "no-store").json(publicPlatformConfig());
+  });
   app.get("/api/platform/config.js", (_req, res) => {
     res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript());
   });
