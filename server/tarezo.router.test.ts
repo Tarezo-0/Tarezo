@@ -9,7 +9,6 @@ const createTarezoRouter = (repository: WorkspaceRepository, limit?: Parameters<
 
 const context = (openId: string | null, role: "user" | "admin" = "user", teamRole: string | null = null): TrpcContext => ({
   user: openId === null ? null : { id: 1, openId, role, teamRole, name: "Owner", email: null, loginMethod: "manus", createdAt: new Date(), updatedAt: new Date(), lastSignedIn: new Date() },
-  ownerAuthenticated: !!openId && openId === (process.env.LEGACY_OWNER_OPEN_ID || process.env.OWNER_OPEN_ID),
   req: { headers: {} } as TrpcContext["req"],
   res: {} as TrpcContext["res"],
 });
@@ -21,6 +20,7 @@ beforeEach(() => {
   repository = {
     read: vi.fn(async () => structuredClone(state)),
     command: vi.fn(async (_owner, command) => { state = applyCommand(state, command); return state; }),
+    mutate: vi.fn(async (_owner, transition) => { state = transition(structuredClone(state)); return state; }),
   };
 });
 afterEach(() => vi.unstubAllEnvs());

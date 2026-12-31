@@ -5,6 +5,7 @@ import { eq, sql } from "drizzle-orm";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import { tarezoSecurity } from "../drizzle/schema";
+import { ENV } from "./_core/env";
 import { protectedProcedure, router } from "./_core/trpc";
 import { getDb } from "./db";
 import {
@@ -55,6 +56,7 @@ export const databaseSecurityRepository: SecurityRepository = {
 
 export function requireOwner(user: { openId: string } | null | undefined): asserts user is { openId: string } {
   if (!user) throw new TRPCError({ code: "UNAUTHORIZED", message: "يجب تسجيل الدخول أولًا" });
+  if (!ENV.ownerOpenId || user.openId !== ENV.ownerOpenId) throw new TRPCError({ code: "FORBIDDEN", message: "هذه المساحة خاصة بمالك المشروع فقط" });
 }
 function cookieFrom(req: Pick<Request, "headers">): string | undefined {
   try { return parse(req.headers.cookie ?? "")[SECOND_FACTOR_COOKIE]; } catch { return undefined; }

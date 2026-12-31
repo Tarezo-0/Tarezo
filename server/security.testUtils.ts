@@ -20,10 +20,8 @@ export function memorySecurityRepository(): SecurityRepository & { rows: Map<str
   };
 }
 export function securityContext(openId: string | null = "configured-owner", cookie?: string): TrpcContext {
-  const configuredOwner = process.env.LEGACY_OWNER_OPEN_ID || process.env.OWNER_OPEN_ID || "";
   return {
     user: openId === null ? null : { id: 1, openId, role: "user", teamRole: null, name: "Owner", email: null, loginMethod: "manus", createdAt: new Date(), updatedAt: new Date(), lastSignedIn: new Date() },
-    ownerAuthenticated: !!openId && openId === configuredOwner,
     req: { headers: { cookie } } as TrpcContext["req"],
     res: { setHeader: vi.fn(), cookie: vi.fn(), clearCookie: vi.fn() } as unknown as TrpcContext["res"],
   };

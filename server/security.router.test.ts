@@ -109,7 +109,7 @@ describe("verification and conditional workspace gate", () => {
     const verified = securityContext("configured-owner", cookieHeader(ctx));
     expect(await createTarezoRouter(workspace, () => {}, repository).createCaller(verified).workspace()).toEqual(initialWorkspace());
     await expect(requireSecondFactor(verified.req, { openId: "configured-owner" }, repository, time + VERIFICATION_TTL_MS)).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await expect(createTarezoRouter(workspace, () => {}, repository).createCaller(securityContext("someone-else")).workspace()).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(requireSecondFactor(verified.req, { openId: "someone-else" }, repository, time)).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
   it("checks current codes, rejects replay atomically, disables only with a fresh active code, and invalidates old generations", async () => {
     const ctx = context(), caller = make(ctx), enrollment = await caller.beginEnrollment();

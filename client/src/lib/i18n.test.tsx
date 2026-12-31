@@ -19,6 +19,7 @@ import {
   Planner,
 } from "@/components/tarezo/AdminViews";
 import WorkflowCanvas from "@/components/tarezo/WorkflowCanvas";
+import { Timing } from "@/components/tarezo/TimingViews";
 
 const arabic = /[\u0600-\u06ff]/;
 const props = () => ({
@@ -110,6 +111,7 @@ describe("English static workspace interfaces", () => {
     Security,
     Settings,
     Planner,
+    Timing,
   };
   for (const [name, Component] of Object.entries(views)) {
     it(`${name} translates visible copy and leaves the workspace unchanged`, () => {

@@ -4,6 +4,7 @@ import { Link, useLocation, useSearch } from "wouter";
 import { toast } from "sonner";
 import {
   LayoutDashboard,
+  Clapperboard,
   FolderKanban,
   Workflow,
   Bot,
@@ -11,6 +12,7 @@ import {
   BookOpen,
   TrendingUp,
   PlugZap,
+  Link2,
   Shield,
   Settings2,
   Bell,
@@ -34,9 +36,11 @@ import {
   Languages,
   Download,
   Save,
+  CalendarClock,
 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
+import { startLogin } from "@/const";
 import { useTheme } from "@/contexts/ThemeContext";
 import type { Approval, Category, Project } from "@shared/tarezo";
 import { categories } from "@shared/tarezo";
@@ -55,6 +59,9 @@ import {
   Approvals,
   Library,
 } from "@/components/tarezo/WorkViews";
+import { Timing } from "@/components/tarezo/TimingViews";
+import { PipCharacters, PipProduction } from "@/components/tarezo/PipViews";
+import { ConnectCenter } from "@/components/tarezo/ConnectViews";
 import {
   Agents,
   Integrations,
@@ -72,10 +79,14 @@ const nav = [
   { path: "/agents", label: "الوكلاء", icon: Bot },
   { path: "/approvals", label: "طلبات الموافقة", icon: ShieldCheck },
   { path: "/library", label: "مكتبة الإنتاج", icon: BookOpen },
+  { path: "/timing", label: "مخطط التوقيت", icon: CalendarClock },
+  { path: "/pip", label: "شخصيات Pip Post", icon: Sparkles },
+  { path: "/pip-production", label: "خط إنتاج Pip Post", icon: Clapperboard },
   { path: "/revenue", label: "الإيرادات والنمو", icon: TrendingUp },
   { path: "/assistant", label: "مساعد Tarezo", icon: Sparkles },
 ];
 const lowerNav = [
+  { path: "/connect", label: "مركز الربط والتفعيل", icon: Link2 },
   { path: "/integrations", label: "التكاملات", icon: PlugZap },
   { path: "/security", label: "الأمان والمراقبة", icon: Shield },
   { path: "/settings", label: "الإعدادات", icon: Settings2 },
@@ -83,7 +94,7 @@ const lowerNav = [
 export default function Home() {
   const [location, navigate] = useLocation();
   const search = useSearch();
-  const auth = useAuth({ redirectOnUnauthenticated: true, redirectPath: "/login" });
+  const auth = useAuth();
   const { theme, toggleTheme } = useTheme();
   const utils = trpc.useUtils();
   const status = trpc.security.status.useQuery(undefined, {
@@ -173,9 +184,11 @@ export default function Home() {
       localStorage.setItem("tarezo-language", language);
     } catch {}
   }, [language]);
+  const pipMutation = trpc.pip.command.useMutation();
   const execute = async (command: Command) => {
     try {
-      const next = await mutation.mutateAsync(command);
+      const isPip = command.type.startsWith("pip");
+      const next = isPip ? await pipMutation.mutateAsync(command as never) : await mutation.mutateAsync(command as never);
       utils.tarezo.workspace.setData(undefined, next);
       if (command.type === "requestRun" || command.type === "createDraft")
         toast.success(t("حُفظ الطلب في مركز الموافقات. لم يُنفّذ بعد."));
@@ -290,7 +303,36 @@ export default function Home() {
         <p>{t("جارٍ التحقق من مساحة عملك…")}</p>
       </div>
     );
-  if (!auth.user) return null;
+  if (!auth.user)
+    return (
+      <div className="auth-screen">
+        <div className="auth-card">
+          <Brand />
+          {languageSwitch}
+          <LockKeyhole size={30} />
+          <h1>{t("مساحة خاصة. لك وحدك.")}</h1>
+          <p>
+            {t(
+              "سجّل دخولك بحساب مالك المشروع للوصول إلى مشاريعك ووكلائك وقراراتك."
+            )}
+          </p>
+          <button
+            className="btn primary full"
+            onClick={() => {
+              try {
+                startLogin();
+              } catch {
+                toast.error(t("تعذر بدء تسجيل الدخول. أعد تحميل المعاينة."));
+              }
+            }}
+          >
+            {t("دخول المالك")}
+            <ArrowLeft size={16} />
+          </button>
+          <small>{t("لا تسجيل عام · لا تنفيذ قبل الموافقة")}</small>
+        </div>
+      </div>
+    );
   if (status.isLoading || (canLoad && workspace.isLoading))
     return (
       <div className="loading-screen">
@@ -417,6 +459,18 @@ export default function Home() {
       label: n.label,
       type: "صفحة",
       path: n.path,
+    })),
+    ...(data.timingPlans ?? []).map(plan => ({
+      id: plan.id,
+      label: plan.title,
+      type: "جدول أسبوعي",
+      path: "/timing",
+    })),
+    ...(data.taskStates ?? []).map(task => ({
+      id: task.id,
+      label: task.code,
+      type: "ملف حالة",
+      path: "/agents",
     })),
   ]
     .filter(
@@ -569,7 +623,11 @@ export default function Home() {
         )}
         {location === "/approvals" && <Approvals {...props} />}
         {location === "/library" && <Library {...props} />}
+        {location === "/timing" && <Timing {...props} />}
+        {location === "/pip" && <PipCharacters {...props} />}
+        {location === "/pip-production" && <PipProduction {...props} />}
         {location === "/agents" && <Agents {...props} />}
+        {location === "/connect" && <ConnectCenter {...props} />}
         {location === "/integrations" && <Integrations {...props} />}
         {location === "/revenue" && <Revenue {...props} />}
         {location === "/security" && (

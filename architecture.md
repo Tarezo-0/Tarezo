@@ -6,35 +6,52 @@
 
 التخطيط شريط جانبي ثابت يمينًا في العربية ويسارًا في الإنجليزية، وترويسة أدوات خفيفة. لوحة القيادة غير متماثلة: ترحيب أفقي، حالة المراجعة، أربع إحصاءات، مخطط كبير مقابل موافقات، وجدول مسارات مقابل نشاط. خط Tajawal للعربية وManrope للعلامة والأرقام والإنجليزية. العناوين28–30px والمتن13–15px، خطوط دقيقة وزوايا12px. حركة160ms واحترام reduced-motion. لا صور زخرفية في أداة خاصة؛ شبكة نقطية وأيقونات هي عناصر المنتج.
 
+بطاقات ملخص نظرة عامة الأربع مرتبة بمعرّفات ثابتة (projects/workflows/approvals/revenue) وقابلة لإعادة الترتيب بأزرار تقديم/تأخير؛ الترتيب تفضيل متصفح فقط (`tarezo-dashboard-stat-order`) وليس جزءًا من عقد بيانات مساحة العمل.
+
 ## المنصة والبيانات
 
-React19 / TypeScript / Tailwind4 / Wouter / Lucide / tRPC / Express / Drizzle / MySQL. URLs: /، /projects، /workflows، /agents، /approvals، /library، /revenue، /integrations، /security، /settings، /assistant. manifest في client/public/manus-routes.json، علامة المشروع في app.config.ts وصورة الأيقونة assets/images/icon.png.
+React19 / TypeScript / Tailwind4 / Wouter / Lucide / tRPC / Express / Drizzle / MySQL. URLs: /، /projects، /workflows، /agents، /approvals، /library، /timing، /revenue، /integrations، /security، /settings، /assistant. manifest في client/public/manus-routes.json، علامة المشروع في app.config.ts وصورة الأيقونة assets/images/icon.png.
 
-shared/tarezo.ts يحدد نموذج Workspace وبيانات البداية. server/tarezo.ts يملك انتقالات المجال ومستودعًا بمعاملات وقفل صف وإصدار؛ لا كتابة عند القراءة الأولى. مساحة العمل واحدة لكل هوية مالك فريدة. client/src/components/tarezo يقسم الواجهة إلى عناصر ومحرر وصفحات تشغيل وإدارة، وHome.tsx يجمع المصادقة والبيانات والنوافذ. دعم العربية/الإنجليزية في عميل i18n يحافظ على بيانات المالك المدخلة بلغته.
+shared/tarezo.ts يحدد نموذج Workspace وبيانات البداية. server/tarezo.ts يملك انتقالات المجال ومستودعًا بمعاملات وقفل صف وإصدار؛ لا كتابة عند القراءة الأولى. مساحة العمل واحدة لكل هوية مالك فريدة. client/src/components/tarezo يقسم الواجهة إلى عناصر ومحرر وصفحات تشغيل وإدارة، وHome.tsx يجمع المصادقة والبيانات والنوافذ. دعم العربية/الإنجليزية في عميل i18n يحافظ على بيانات المالك المدخلة بلغته. `Workspace` يحمل اختياريًا `timingPlans` (حزم أسبوعية) و`taskStates` (ملفات حالة الوكلاء) مع توافق خلفي كامل للنسخ المحفوظة قبل هذه الحقول.
 
 ## عقد التشغيل
 
-tarezo.workspace يعيد Workspace؛ tarezo.command يأخذ اتحاد الأوامر المحددة ويرجع مساحة العمل الجديدة. أنواع الأوامر createProject/createWorkflow/saveWorkflow/toggleWorkflow/requestRun/decideApproval/setEmergency/saveSettings/createDraft/saveBook. كل إجراء يحميه خادم يتحقق من هوية المالك القديمة المحفوظة في ctx.user.openId، التي تُستعاد من legacyOpenId في حساب Better Auth. لا اعتماد على دور العميل ولا أول زائر.
+tarezo.workspace يعيد Workspace؛ tarezo.command يأخذ اتحاد الأوامر المحددة ويرجع مساحة العمل الجديدة. أنواع الأوامر createProject/createWorkflow/saveWorkflow/toggleWorkflow/requestRun/decideApproval/setEmergency/saveSettings/createDraft/saveBook/createTimingPlan/decideTimingPlan/saveTaskState. كل إجراء يحميه خادم يتحقق من ctx.user.openId===OWNER_OPEN_ID. لا اعتماد على دور العميل ولا أول زائر.
 
 تعديل/تبديل المسار يزيد الإصدار ويبطل طلباته المعلقة. طلب التشغيل يحفظ مراجعة؛ الموافقة تسمح بفحص بنية محلي فقط، وليس تشغيل عقد AI أو نشر. قبول طلب مسودة ينشئ artifact مصدره template واضح. القرار أحادي الاستهلاك، والإيقاف الطارئ داخل نفس المعاملة يمنع التنفيذ. البيانات التوضيحية موسومة، والإيرادات ثابتة صفر حتى اتصال مصدر حقيقي.
+
+الحزمة الأسبوعية للتوقيت: `TimingPlan` يحمل عنوانًا وأسبوعًا (`weekStart` بصيغة YYYY-MM-DD) وعناصر `TimingEntry[]` (اليوم، السوق، ساعة السوق، ساعة المغرب، نوع المحتوى، ملاحظة موثوقية `sourceNote`) وحالة `pending|approved|rejected` وإصدارًا ووقت إنشاء. أمر `createTimingPlan` الصارم (1–14 عنصرًا، معرفات فريدة، ساعات بصيغة HH:MM) ينشئ الحزمة بحالة `pending` دون أي جدولة خارجية. أمر `decideTimingPlan` أحادي الاستهلاك: الموافقة تُسجّل داخليًا فقط وتخضع للإيقاف الطارئ داخل نفس المعاملة، والرفض متاح دائمًا، وحذف عناصر قبل القرار يتم عبر `removeTimingEntries` ضمن نفس الأمر أو بإعادة إنشاء الحزمة. الواجهة في صفحة `/timing` تعرض الجدول الأسبوعي والتقويم الموسمي للكتب مع تنبيه صريح أن الساعات تقديرات للتجربة ما لم توثق، وأن الجدولة تتم يدويًا بأدوات المنصات الرسمية.
+
+ملفات الحالة: `TaskState` يحمل رقم المهمة وعنوانها وسوقها ولغتها ومنصتها ومرحلتها الحالية والوكيل الأساسي والبديلين ومحاولاتها المستعملة وحدها الأقصى وقوائم المكتمل والملفات الناتجة والمتبقي والأخطاء السابقة وقرارًا مطلوبًا اختياريًا ووقت تحديث. أمر `saveTaskState` (إنشاء أو تحديث بنفس الرقم) صارم ومحدود الحجم، ويخضع للإيقاف الطارئ عند الإنشاء فقط بينما التحديثات التوثيقية متاحة دائمًا حتى لا تضيع حالة عمل جارية. تُعرض في صفحة الوكلاء كسجل تسليم بين Claude وDeepSeek وManus، ولا تتصل بأي وكيل خارجي فعليًا.
 
 مخطوط الكتاب: `Artifact.book` اختياري ويحمل العنوان الفرعي وموجز المالك والفصول `BookChapter[]` والإصدار ووقت التحديث. عند اعتماد مسودة كتاب/رواية لمشروع كتب ينشئ الخادم خمسة فصول إرشادية مصدرها `template` ويعرضها عبر `renderBook` مع تنبيه المصدر وقائمة مراجعة. أمر `saveBook` صارم: 1–60 فصلًا، عناوين حتى 160 حرفًا، نص حتى 20,000 حرف للفصل، معرفات فريدة، ويزيد إصدار المخطوط؛ يُرفض أثناء الإيقاف الطارئ أو لعنصر ليس مخطوطًا. الواجهة في `WorkViews.Library` تعرض محررًا داخل نافذة المكتبة للعنوان الفرعي والفصول مع إضافة/حذف/تحريك وحفظ وتنزيل Markdown أو نصي، دون ادعاء كتاب مكتمل أو نشر تلقائي.
 
 محرر Workflow خطي: اختيار عقدة وتعديلها، إضافة/حذف، سحب لإعادة الترتيب وبديل تقديم/تأخير، تكبير وحفظ وإرسال للمراجعة. لا ادعاء برسم عام متفرع أو محرك n8n فعلي. المساعد بقواعد محلية ينسق خطة، ولا يتصفح أو يعدل الكود.
 
+
+## محرك الأتمتة الداخلي والتكاملات
+
+نموذج العقد في `shared/tarezo.ts`: `FlowNode { id, type, label, description, config?, connectionId?, enabled? }` بأنواع `trigger|research|agent|review|publish|condition|set|note`. الحقول الجديدة اختيارية وتوافقية للخلف: العقد القديمة بدونها تعني `config` فارغة و`enabled: true`. `makeNodes()` الافتراضية توسّعت إلى مسار: مشغّل ← بحث ← وكيل ← شرط ← موافقة بشرية ← نشر (غير مربوط). العقدة المعطلة تُتخطى في التنفيذ دون حذف.
+
+المحرك النقي في `shared/tarezo.ts`: `runWorkflow(nodes, connections)` يعيد `{ status: 'completed'|'halted'|'blocked', steps: { nodeId, type, label, outcome, detail }[] }` دون أي أثر جانبي. المنطق: العقدة المعطلة `skipped`؛ `publish` أو أي عقدة لها `connectionId` باتصال غير مربوط `blocked` ويتوقف التنفيذ وتُوسم البقية `skipped`؛ `condition` يقرأ `config.key/operator/value` (عوامل `exists|equals|notEquals|contains`) فتكون `passed` أو `stopped`؛ الباقي `ok`. لا شبكة ولا AI ولا إنفاق؛ و`server/tarezo.ts` يستورده ويعيد استخدامه في المعاينة الجافة وفي تنفيذ الموافقة.
+
+أوامر جديدة في عقد `commandSchema` (صارمة، بلا حقول مجهولة): `setConnectionStatus { serviceId, status }` و`checkConnection { serviceId }` للخدمات الثمانية المعروضة في الواجهة فقط (`whatsapp|n8n|ollama|youtube|kdp|gumroad|printful|etsy`). مساحة العمل تحمل اختياريًا `connections: ConnectionState[] { serviceId, status: 'not-connected'|'planned'|'blocked', updatedAt }` و`executions: Execution[] { id, workflowId, workflowVersion, status, steps, createdAt }` (حد 200، الأحدث أولًا) بتوافق خلفي كامل مع النسخ المحفوظة قبلها. `setConnectionStatus` يسجّل نشاطًا؛ `checkConnection` يرفض أثناء الإيقاف الطارئ ويسجّل فحصًا داخليًا فقط («لا اتصال شبكي»). عند اعتماد طلب تشغيل: يزيد `runs`، ويُنشأ سجل تنفيذ من `runWorkflow` بنسخة العقد وقت الموافقة، وتُبطل النسخة المرسلة أي موافقات معلقة أخرى لنفس المسار كما قبل. عنوان النشاط الجديد «اكتمل التنفيذ الداخلي» مع قالب نظام جديد للترجمة.
+
+الواجهة: `WorkflowCanvas` يضيف كتالوج أنواع العقد الثمانية مع أيقونات وألوان، ومفتاح تعطيل لكل عقدة، ومحرر إعدادات المفاتيح/القيم (حتى 20 مفتاحًا، مفاتيح حتى 60 حرفًا وقيم حتى 500)، وحقل ربط اتصال اختياري، ولوحة معاينة جافة تعرض نتيجة `runWorkflow` على العقد الحالية قبل الحفظ. صفحة `/workflows` تعرض آخر تنفيذ لكل بطاقة وسجل تنفيذات أخير في المحرر. صفحة `/integrations` تعرض حالة الاتصال الحقيقية المحفوظة لكل خدمة مع أزرار تغيير الحالة و«فحص داخلي» وملاحظة صريحة: لا مفاتيح API في Tarezo أبدًا، والربط الفعلي بأسرار خادم وتفويض منصة وبموافقة منفصلة. هذا ليس n8n مدمجًا ولا مشغّلًا دائمًا؛ كل تنفيذ يدوي عبر بوابة الموافقة.
+
 ## الأمان
 
-تسجيل الدخول بالبريد وكلمة المرور عبر Better Auth وbcrypt؛ التسجيل العام معطل، ويُجهز حساب المالك من OWNER_EMAIL وOWNER_PASSWORD_HASH. الجلسات محفوظة في MySQL وموقعة بـSESSION_SECRET، وملف الجلسة HttpOnly مع Secure وSameSite=None افتراضيًا. تضبط APP_BASE_URL لعنوان التشغيل الفعلي، ويمكن COOKIE_SECURE=false محليًا عبر HTTP فقط. يطابق auth_user.legacyOpenId هوية openId القديمة المكتشفة من مساحة العمل أو سجل الأمان أو المستخدم السابق؛ يمكن تحديد LEGACY_OWNER_OPEN_ID لتجاوز الاكتشاف. server/security.ts وsecurity.crypto.ts يحافظان على TOTP اختياريًا: الأسرار الجديدة مشفرة AES256GCM بمفتاح مشتق من SESSION_SECRET وAAD ثابتة، وبيانات v1 القديمة تحتاج LEGACY_TOTP_SECRET وLEGACY_TOTP_APP_ID أو قيم Manus القديمة الاختيارية للقراءة. pending enrollment عشر دقائق، enable برمز صالح، منع إعادة استعمال خطوة رمز، وcookie تحقق HttpOnly Secure SameSite=None لمدة15 دقيقة مربوط بجيل التفعيل. API status/beginEnrollment/enable/verify/disable للمالك فقط؛ status لا يكشف أسرارًا ولا يكتب. بعد التفعيل يمنع middleware تحميل Workspace قبل المصادقة الثانية. لا رموز استرداد في النسخة الحالية؛ فقدان تطبيق المصادقة يحتاج إجراء استعادة آمن خارج الواجهة.
+حفظ المصادقة الأصلية Manus OAuth/JWT مع جلسة مشروع صحيحة. server/security.ts وsecurity.crypto.ts يضيفان TOTP اختياريًا: seed مشفر AES256GCM بمفتاح مشتق من سر الخادم وAAD للمالك والمشروع والغرض، pending enrollment عشر دقائق، enable برمز صالح، منع إعادة استعمال خطوة رمز، cookie موقع HttpOnly Secure SameSiteNone لمدة15دقيقة مربوط بجيل التفعيل. API status/beginEnrollment/enable/verify/disable للمالك فقط؛ status لا يكشف أسرارًا ولا يكتب. بعد التفعيل يمنع middleware تحميل Workspace قبل المصادقة الثانية. لا 2FA مزيف أو تجاوز معاينة. لا رموز استرداد في النسخة الحالية؛ فقدان تطبيق المصادقة يحتاج إجراء استعادة آمن خارج الواجهة.
 
 POST /api/trpc يتطلب JSON وترويسة x-tarezo-client:tarezo، دون CORS عام. هذه حماية non-simple browser requests وليست سر مصادقة. limits محلية داخل العملية، ترويسات nosniff/referrer وإخفاء Express، لا ترويسات إطارات تكسر Preview. لا مفاتيح منصات في العميل. لا WAF/Honeypot/backup scheduler أو حماية DDoS مستقلة مفعلة؛ تصدير JSON يدوي فقط.
 
 ## الربط والاستضافة
 
-الخادم والقاعدة موارد مُدارة. dev command pnpm dev على3000، Dockerfile يبني dist/index.js وdist/public، health /api/health. لا جدولة أو عامل24/24 في هذا البناء. لم يُنفذ نشر ضمن المرحلة الحالية. n8n/Ollama/WhatsApp/البيع موصلات لاحقة غير مرتبطة؛ تظهر المتطلبات دون أسرار وهمية. الاستثمار والتداول مقفلان.
+الخادم والقاعدة موارد مُدارة. dev command pnpm dev على3000، Dockerfile يبني dist/index.js وdist/public، health /api/health. لا جدولة أو عامل24/24 في هذا البناء. لا تغيير hosting mode أو تفعيل اشتراكات. نشر أولي خاص ضمن تفويض المستخدم إن نجح build/checkpoint. n8n/Ollama/WhatsApp/البيع موصلات لاحقة غير مرتبطة؛ تظهر المتطلبات دون أسرار وهمية. الاستثمار والتداول مقفلان.
 
 ## التحقق
 
-ترحيلات إضافية مكررة بأمان: users ثم workspace ثم security ثم جداول Better Auth. اختبارات منطق وصلاحيات وتزامن وTOTP وتدفق HTTP للدخول الصحيح ورفض الخطأ وتعطيل التسجيل والخروج وحماية الصفحات في بيئة DB معزولة. فحص TypeScript وبناء. لا اختبارات كتابة في بيانات الإنتاج.
+ترحيلات إضافية مكررة بأمان: users ثم workspace ثم security. اختبارات منطق وصلاحيات وتزامن وTOTP وصلاحية الكوكي وإلغاء الجلسات في بيئة DB معزولة. فحص TypeScript وبناء، HTTP للمعاينة والمصادقة، ومعاينة مرئية لطلب صور التصميم عند توفر اختبار معزول. لا اختبارات كتابة في بيانات الإنتاج. حفظ checkpoint هو عملية منفصلة عن نجاح النشر.
 
 ## المصادر والخطة
 

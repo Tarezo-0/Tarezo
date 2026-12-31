@@ -41,6 +41,7 @@ import {
 } from "lucide-react";
 import { Badge, IconBox, SectionHead, Empty, Modal, categoryIcon } from "./UI";
 import WorkflowCanvas from "./WorkflowCanvas";
+import { DashboardWidgets } from "./DashboardWidgets";
 import type { Execute } from "./types";
 
 type Props = {
@@ -143,36 +144,86 @@ export function FlowTable({
 export function Dashboard(p: Props) {
   const { data, navigate, onCreate, onApproval } = p;
   const waiting = data.approvals.filter(a => a.status === "pending");
-  const stats = [
+  const baseStats = [
     {
+      id: "projects",
       label: "المشاريع",
       value: data.projects.length,
       sub: "أفكارك في مكان واحد",
       icon: FolderKanban,
       tone: "green",
+      path: "/projects",
     },
     {
+      id: "workflows",
       label: "سير العمل",
       value: data.workflows.length,
       sub: "من الفكرة إلى التنفيذ",
       icon: WorkflowIcon,
       tone: "purple",
+      path: "/workflows",
     },
     {
+      id: "approvals",
       label: "بانتظار موافقتك",
       value: waiting.length,
       sub: "القرار الأخير لك دائمًا",
       icon: ShieldCheck,
       tone: "amber",
+      path: "/approvals",
     },
     {
+      id: "revenue",
       label: "الإيرادات المسجلة",
       value: "$0.00",
       sub: "لم يُربط مصدر مالي بعد",
       icon: DollarSign,
       tone: "blue",
+      path: "/revenue",
     },
   ];
+  const statIds = baseStats.map(s => s.id);
+  const statsKey = "tarezo-dashboard-stat-order";
+  const [statOrder, setStatOrder] = useState<string[]>(statIds);
+  const [statsHydrated, setStatsHydrated] = useState(false);
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(statsKey);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          const clean = parsed.filter(
+            (x): x is string => typeof x === "string" && statIds.includes(x)
+          );
+          setStatOrder([
+            ...clean,
+            ...statIds.filter(id => !clean.includes(id)),
+          ]);
+        }
+      }
+    } catch {}
+    setStatsHydrated(true);
+    // Hydrate once from the browser preference; statsKey is stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!statsHydrated) return;
+    try {
+      window.localStorage.setItem(statsKey, JSON.stringify(statOrder));
+    } catch {}
+  }, [statOrder, statsHydrated]);
+  const moveStat = (id: string, dir: -1 | 1) =>
+    setStatOrder(prev => {
+      const i = prev.indexOf(id);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= prev.length) return prev;
+      const next = [...prev];
+      [next[i], next[j]] = [next[j], next[i]];
+      return next;
+    });
+  const stats = statOrder
+    .map(id => baseStats.find(s => s.id === id))
+    .filter((s): s is (typeof baseStats)[number] => Boolean(s));
   return (
     <>
       <div className="welcome-row">
@@ -213,21 +264,50 @@ export function Dashboard(p: Props) {
       </div>
       <div className="stats-row">
         {stats.map(s => (
-          <div className="stat-card" key={t(s.label)}>
-            <div className="stat-top">
-              <span>{t(s.label)}</span>
-              <IconBox icon={s.icon} tone={s.tone} size={35} />
-            </div>
-            <div className="stat-value" dir="ltr">
-              {typeof s.value === "number"
-                ? String(s.value).padStart(2, "0")
-                : s.value}
-            </div>
-            <div className="stat-bottom">
-              {t(s.sub)}
-              {s.label === "بانتظار موافقتك" && (
-                <span className="pending-pulse" />
-              )}
+          <div className="stat-wrap" key={s.id}>
+            <button
+              type="button"
+              className="stat-card stat-card-link"
+              onClick={() => navigate(s.path)}
+              aria-label={t(s.label)}
+            >
+              <div className="stat-top">
+                <span>{t(s.label)}</span>
+                <IconBox icon={s.icon} tone={s.tone} size={35} />
+              </div>
+              <div className="stat-value" dir="ltr">
+                {typeof s.value === "number"
+                  ? String(s.value).padStart(2, "0")
+                  : s.value}
+              </div>
+              <div className="stat-bottom">
+                {t(s.sub)}
+                {s.label === "بانتظار موافقتك" && (
+                  <span className="pending-pulse" />
+                )}
+              </div>
+            </button>
+            <div className="stat-move">
+              <button
+                type="button"
+                className="stat-move-btn"
+                disabled={statOrder.indexOf(s.id) === 0}
+                onClick={() => moveStat(s.id, -1)}
+                aria-label={t("تقديم")}
+                title={t("تقديم")}
+              >
+                <ChevronUp size={13} />
+              </button>
+              <button
+                type="button"
+                className="stat-move-btn"
+                disabled={statOrder.indexOf(s.id) === statOrder.length - 1}
+                onClick={() => moveStat(s.id, 1)}
+                aria-label={t("تأخير")}
+                title={t("تأخير")}
+              >
+                <ChevronDown size={13} />
+              </button>
             </div>
           </div>
         ))}
@@ -258,104 +338,16 @@ export function Dashboard(p: Props) {
               </button>
             </div>
           </section>
-          <section className="panel">
-            <SectionHead
-              title={t("سير العمل")}
-              subtitle={t("مسارات إنتاجك، من البداية إلى المراجعة")}
-              action={t("عرض الكل")}
-              onAction={() => navigate("/workflows")}
-            />
-            <FlowTable
-              flows={data.workflows.slice(0, 4)}
-              navigate={navigate}
-              execute={p.execute}
-              pending={p.pending}
-            />
-          </section>
-        </div>
-        <div className="dashboard-side">
-          <section className="panel approval-panel">
-            <SectionHead title={t("بانتظار قرارك")} />
-            <div className="approval-panel-summary">
-              <span className="approval-count">{waiting.length}</span>
-              <span>
-                {t("طلبات تحتاج مراجعتك")}
-                <small>{t("لا تنفيذ قبل الموافقة")}</small>
-              </span>
-              <ShieldCheck size={32} strokeWidth={1.3} />
-            </div>
-            {waiting.length ? (
-              waiting.slice(0, 3).map((a, i) => (
-                <button
-                  className="approval-mini"
-                  key={a.id}
-                  onClick={() => onApproval(a)}
-                >
-                  <span className="approval-index">0{i + 1}</span>
-                  <span>
-                    <strong>{tSystem(a.title)}</strong>
-                    <small>
-                      <Clock3 size={11} />
-                      {a.kind === "draft"
-                        ? t("قالب تحريري داخلي")
-                        : t("فحص مسار داخلي")}
-                      <span>·</span>$0
-                    </small>
-                  </span>
-                  <ChevronLeft size={16} />
-                </button>
-              ))
-            ) : (
-              <p className="compact-empty">{t("كل القرارات تمت مراجعتها.")}</p>
-            )}
-            <button className="btn full" onClick={() => navigate("/approvals")}>
-              {t("مركز الموافقات")}
-              <ArrowLeft size={15} />
-            </button>
-          </section>
-          <section className="panel activity-panel">
-            <SectionHead
-              title={t("آخر النشاط")}
-              action={t("السجل")}
-              onAction={() => navigate("/security")}
-            />
-            <div className="activity-list">
-              {data.activity.slice(0, 3).map((a, i) => (
-                <div className="activity-item" key={a.id}>
-                  <span className={`activity-dot ${a.type}`} />
-                  <div>
-                    <strong>{tSystem(a.title)}</strong>
-                    <p>{tSystem(a.detail)}</p>
-                    <small>
-                      {i === 0
-                        ? t("آخر تحديث")
-                        : new Date(a.createdAt).toLocaleDateString(
-                            dateLocale()
-                          )}
-                    </small>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-          <div className="quiet-card">
-            <span className="quiet-icon">
-              <Sparkles size={22} strokeWidth={1.5} />
-            </span>
-            <h3>{t("ابدأ صغيرًا. ابنِ باستمرار.")}</h3>
-            <p>
-              {t("أطلق مسارًا واحدًا، اختبره، ثم وسّع مشاريعك عندما تكون جاهزًا.")}
-            </p>
-            <button
-              className="text-button"
-              onClick={() => navigate("/projects")}
-            >
-              {t("اكتشف مشاريعك")}
-              <ArrowUpLeft size={14} />
-            </button>
-          </div>
         </div>
       </div>
+      <DashboardWidgets
+        data={data}
+        navigate={navigate}
+        execute={p.execute}
+        pending={p.pending}
+        onApproval={onApproval}
+        onProject={p.onProject}
+      />
       <div className="page-footnote">
         <span>
           <span className="status-dot" />
@@ -469,6 +461,18 @@ export function Projects(p: Props) {
   );
 }
 export function Workflows(p: Props & { selectedId?: string }) {
+  const executionStatusLabel: Record<string, string> = {
+    completed: "اكتملت",
+    halted: "توقفت عند شرط",
+    blocked: "محظورة عند تكامل غير مربوط",
+  };
+  const stepOutcomeLabel: Record<string, string> = {
+    ok: "نفذت داخليًا",
+    passed: "تحقق الشرط",
+    stopped: "توقفت عند شرط",
+    blocked: "محظورة",
+    skipped: "تخطيت",
+  };
   const [filter, setFilter] = useState("all");
   const selected = p.data.workflows.find(f => f.id === p.selectedId);
   if (selected)
@@ -496,12 +500,62 @@ export function Workflows(p: Props & { selectedId?: string }) {
         <div className="panel">
           <WorkflowCanvas
             workflow={selected}
+            connections={p.data.connections ?? []}
             onSave={(name, nodes) =>
               p.execute({ type: "saveWorkflow", id: selected.id, name, nodes })
             }
             onRun={() => p.execute({ type: "requestRun", id: selected.id })}
             pending={p.pending}
           />
+        </div>
+        <div className="panel execution-panel">
+          <h3>{t("سجل تنفيذات هذا المسار")}</h3>
+          <p className="dry-run-note">
+            {t(
+              "كل تنفيذ داخلي مسجل هنا بخطواته وحالته. لا تنفيذ خارجي ولا نشر من هذا السجل."
+            )}
+          </p>
+          {(p.data.executions ?? [])
+            .filter(execution => execution.workflowId === selected.id)
+            .slice(0, 10)
+            .map(execution => (
+              <div className="execution-row" key={execution.id}>
+                <Badge
+                  tone={
+                    execution.status === "completed"
+                      ? "green"
+                      : execution.status === "halted"
+                        ? "amber"
+                        : "gray"
+                  }
+                >
+                  {t(executionStatusLabel[execution.status] ?? execution.status)}
+                </Badge>
+                <span>
+                  <strong>
+                    {t("الإصدار {0}", [execution.workflowVersion])}
+                  </strong>
+                  <small>
+                    {new Date(execution.createdAt).toLocaleString(
+                      dateLocale()
+                    )}{" "}
+                    ·{" "}
+                    {execution.steps
+                      .map(step => `${t(step.label)}: ${t(stepOutcomeLabel[step.outcome] ?? step.outcome)}`)
+                      .join(" ← ")}
+                  </small>
+                </span>
+              </div>
+            ))}
+          {!(p.data.executions ?? []).some(
+            execution => execution.workflowId === selected.id
+          ) && (
+            <p className="dry-run-note">
+              {t(
+                "لا تنفيذات بعد. اطلب تشغيلًا ثم وافق عليه لتسجيل أول تنفيذ داخلي."
+              )}
+            </p>
+          )}
         </div>
         <div className="editor-notes">
           <div className="panel">
@@ -611,6 +665,24 @@ export function Workflows(p: Props & { selectedId?: string }) {
                   {f.enabled ? t("جاهز للمراجعة") : t("مسودة")}
                 </Badge>
                 <span>{t("{0} فحص داخلي", [f.runs])}</span>
+                {(() => {
+                  const last = (p.data.executions ?? []).find(
+                    execution => execution.workflowId === f.id
+                  );
+                  return last ? (
+                    <Badge
+                      tone={
+                        last.status === "completed"
+                          ? "green"
+                          : last.status === "halted"
+                            ? "amber"
+                            : "gray"
+                      }
+                    >
+                      {t("آخر تنفيذ")}: {t(executionStatusLabel[last.status] ?? last.status)}
+                    </Badge>
+                  ) : null;
+                })()}
                 <button
                   className="btn small"
                   onClick={() => p.navigate(`/workflows?flow=${f.id}`)}

@@ -1,6 +1,6 @@
 import { t, tSystem, dateLocale } from "@/lib/i18n";
 import { useEffect, useState } from "react";
-import { Workspace } from "@shared/tarezo";
+import { Workspace, type TaskState } from "@shared/tarezo";
 import {
   Bot,
   BookOpen,
@@ -30,6 +30,8 @@ import {
   FileJson,
   CheckCircle2,
   AlertTriangle,
+  ClipboardList,
+  Plus,
 } from "lucide-react";
 import { Badge, IconBox, Empty, Modal, MicroNote, SectionHead } from "./UI";
 import { PageHeading } from "./WorkViews";
@@ -41,7 +43,283 @@ type Props = {
   execute: Execute;
   pending: boolean;
 };
-export function Agents({ navigate }: Props) {
+const linesToList = (value: string) =>
+  value.split("\n").map(line => line.trim()).filter(Boolean);
+const listToLines = (value: string[]) => value.join("\n");
+const blankTaskForm = () => ({
+  id: undefined as string | undefined,
+  code: "",
+  title: "",
+  market: "",
+  language: "",
+  platform: "",
+  stage: "",
+  primaryAgent: "Claude",
+  backupOne: "",
+  backupTwo: "",
+  attempts: 0,
+  maxAttempts: 3,
+  completed: "",
+  outputs: "",
+  remaining: "",
+  errors: "",
+  decisionNeeded: "",
+});
+function TaskStateEditor({
+  task,
+  p,
+  onClose,
+}: {
+  task: TaskState | null;
+  p: Props;
+  onClose: () => void;
+}) {
+  const [form, setForm] = useState(() =>
+    task
+      ? {
+          id: task.id,
+          code: task.code,
+          title: task.title,
+          market: task.market,
+          language: task.language,
+          platform: task.platform,
+          stage: task.stage,
+          primaryAgent: task.primaryAgent,
+          backupOne: task.backupOne,
+          backupTwo: task.backupTwo,
+          attempts: task.attempts,
+          maxAttempts: task.maxAttempts,
+          completed: listToLines(task.completed),
+          outputs: listToLines(task.outputs),
+          remaining: listToLines(task.remaining),
+          errors: listToLines(task.errors),
+          decisionNeeded: task.decisionNeeded ?? "",
+        }
+      : blankTaskForm()
+  );
+  const set = (key: keyof typeof form, value: string | number | undefined) =>
+    setForm(current => ({ ...current, [key]: value }));
+  const valid =
+    form.code.trim().length > 0 &&
+    form.title.trim().length > 0 &&
+    form.stage.trim().length > 0 &&
+    form.primaryAgent.trim().length > 0 &&
+    Number.isFinite(form.attempts) &&
+    Number.isFinite(form.maxAttempts) &&
+    form.attempts >= 0 &&
+    form.maxAttempts >= 1 &&
+    form.attempts <= form.maxAttempts;
+  const submit = async () => {
+    if (!valid) return;
+    await p.execute({
+      type: "saveTaskState",
+      ...(form.id ? { id: form.id } : {}),
+      code: form.code.trim(),
+      title: form.title.trim(),
+      market: form.market.trim(),
+      language: form.language.trim(),
+      platform: form.platform.trim(),
+      stage: form.stage.trim(),
+      primaryAgent: form.primaryAgent.trim(),
+      backupOne: form.backupOne.trim(),
+      backupTwo: form.backupTwo.trim(),
+      attempts: form.attempts,
+      maxAttempts: form.maxAttempts,
+      completed: linesToList(form.completed),
+      outputs: linesToList(form.outputs),
+      remaining: linesToList(form.remaining),
+      errors: linesToList(form.errors),
+      ...(form.decisionNeeded.trim() ? { decisionNeeded: form.decisionNeeded.trim() } : {}),
+    });
+    onClose();
+  };
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={t(task ? "تحديث ملف حالة" : "ملف حالة جديد")}
+      subtitle={t(
+        "ملف واحد لكل مهمة: يكمل البديل من نفس النقطة دون إعادة ما اكتمل. الحفظ هنا توثيق داخلي فقط ولا يتصل بأي وكيل خارجي."
+      )}
+      wide
+    >
+      <div className="form-stack">
+        <div className="timing-entry-grid">
+          <label>
+            {t("رقم المهمة")}
+            <input className="field" dir="ltr" value={form.code} maxLength={40} disabled={Boolean(task)} onChange={e => set("code", e.target.value)} placeholder="TZ-001" />
+          </label>
+          <label>
+            {t("عنوان المهمة")}
+            <input className="field" value={form.title} maxLength={160} onChange={e => set("title", e.target.value)} />
+          </label>
+          <label>
+            {t("السوق")}
+            <input className="field" value={form.market} maxLength={80} onChange={e => set("market", e.target.value)} placeholder={t("مثال: أمريكا")} />
+          </label>
+          <label>
+            {t("اللغة")}
+            <input className="field" value={form.language} maxLength={80} onChange={e => set("language", e.target.value)} placeholder={t("مثال: الإنجليزية")} />
+          </label>
+          <label>
+            {t("المنصة")}
+            <input className="field" value={form.platform} maxLength={80} onChange={e => set("platform", e.target.value)} placeholder="KDP" />
+          </label>
+          <label>
+            {t("المرحلة الحالية")}
+            <input className="field" value={form.stage} maxLength={120} onChange={e => set("stage", e.target.value)} placeholder={t("مثال: كتابة المخطوط")} />
+          </label>
+          <label>
+            {t("الوكيل الأساسي")}
+            <select className="field" value={form.primaryAgent} onChange={e => set("primaryAgent", e.target.value)}>
+              {["Claude", "DeepSeek", "Manus"].map(agent => (
+                <option key={agent} value={agent}>{agent}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {t("البديل الأول")}
+            <input className="field" value={form.backupOne} maxLength={80} onChange={e => set("backupOne", e.target.value)} />
+          </label>
+          <label>
+            {t("البديل الثاني")}
+            <input className="field" value={form.backupTwo} maxLength={80} onChange={e => set("backupTwo", e.target.value)} />
+          </label>
+          <label>
+            {t("المحاولات المستعملة")}
+            <input className="field" dir="ltr" type="number" min="0" max="100" value={form.attempts} onChange={e => set("attempts", Number(e.target.value))} />
+          </label>
+          <label>
+            {t("الحد الأقصى للمحاولات")}
+            <input className="field" dir="ltr" type="number" min="1" max="100" value={form.maxAttempts} onChange={e => set("maxAttempts", Number(e.target.value))} />
+          </label>
+        </div>
+        <label>
+          {t("ما اكتمل — كل بند في سطر")}
+          <textarea className="field" rows={3} value={form.completed} onChange={e => set("completed", e.target.value)} />
+        </label>
+        <label>
+          {t("الملفات الناتجة — كل ملف في سطر")}
+          <textarea className="field" rows={3} value={form.outputs} onChange={e => set("outputs", e.target.value)} />
+        </label>
+        <label>
+          {t("ما تبقى — كل بند في سطر")}
+          <textarea className="field" rows={3} value={form.remaining} onChange={e => set("remaining", e.target.value)} />
+        </label>
+        <label>
+          {t("أخطاء سابقة — كل خطأ في سطر")}
+          <textarea className="field" rows={2} value={form.errors} onChange={e => set("errors", e.target.value)} />
+        </label>
+        <label>
+          {t("قرار مطلوب من المالك (اختياري)")}
+          <textarea className="field" rows={2} maxLength={1000} value={form.decisionNeeded} onChange={e => set("decisionNeeded", e.target.value)} />
+        </label>
+        <MicroNote>
+          {t("عند نفاد المحاولات يتوقف العمل ويُرسل تقرير للمالك بدل استهلاك لا نهائي. أخطاء الزملاء تُبلَّغ للمالك ولا تُصلح ذاتيًا.")}
+        </MicroNote>
+      </div>
+      <div className="modal-footer">
+        <button className="btn" onClick={onClose}>{t("إلغاء")}</button>
+        <button className="btn primary" disabled={!valid || p.pending} onClick={() => void submit()}>
+          <Save size={15} /> {t("حفظ ملف الحالة")}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+function TaskStatesPanel(p: Props) {
+  const tasks = p.data.taskStates ?? [];
+  const [editing, setEditing] = useState<TaskState | "new" | null>(null);
+  return (
+    <>
+      <div className="section-spacer">
+        <SectionHead
+          title={t("ملفات الحالة والتسليم بين الوكلاء")}
+          subtitle={t("ملف واحد لكل مهمة يوضح المرحلة والمكتمل والمتبقي والأخطاء والبدائل وحد المحاولات")}
+        />
+      </div>
+      <div className="approval-notice">
+        <ClipboardList size={23} />
+        <div>
+          <strong>{t("مهمة واحدة لوكيل واحد. البديل يكمل من نقطة التوقف.")}</strong>
+          <p>
+            {t(
+              "Claude للتخطيط والنصوص والمراجعة، DeepSeek للكود والحسابات، Manus للتنفيذ والتصفح وبناء الملفات والموقع. النص المبدوء بـ [من Claude] أو [من DeepSeek] أو [من Manus] عمل جاهز لا يُعاد."
+            )}
+          </p>
+        </div>
+        <button className="btn small" onClick={() => setEditing("new")}>
+          <Plus size={15} /> {t("ملف حالة جديد")}
+        </button>
+      </div>
+      {tasks.length ? (
+        <div className="task-state-grid">
+          {tasks.map(task => (
+            <article className="panel task-state-card" key={task.id}>
+              <div className="timing-plan-head">
+                <div>
+                  <h2>
+                    <span dir="ltr">{task.code}</span> — {tSystem(task.title)}
+                  </h2>
+                  <small>
+                    {tSystem(task.stage)} · {tSystem(task.market || "—")} · {tSystem(task.language || "—")} · {tSystem(task.platform || "—")}
+                  </small>
+                </div>
+                <Badge tone={task.attempts >= task.maxAttempts ? "amber" : "blue"}>
+                  {t("{0}/{1} محاولات", [task.attempts, task.maxAttempts])}
+                </Badge>
+              </div>
+              <dl className="task-state-meta">
+                <div><dt>{t("الأساسي")}</dt><dd>{task.primaryAgent}</dd></div>
+                <div><dt>{t("البديل الأول")}</dt><dd>{task.backupOne || "—"}</dd></div>
+                <div><dt>{t("البديل الثاني")}</dt><dd>{task.backupTwo || "—"}</dd></div>
+                <div><dt>{t("آخر تحديث")}</dt><dd>{new Date(task.updatedAt).toLocaleDateString(dateLocale())}</dd></div>
+              </dl>
+              {([
+                ["ما اكتمل", task.completed],
+                ["الملفات الناتجة", task.outputs],
+                ["ما تبقى", task.remaining],
+                ["أخطاء سابقة", task.errors],
+              ] as [string, string[]][]).map(([label, items]) => (
+                <div className="task-state-list" key={label}>
+                  <strong>{t(label)}</strong>
+                  {items.length ? (
+                    <ul>{items.map(item => <li key={item}>{tSystem(item)}</li>)}</ul>
+                  ) : (
+                    <p>{t("لا شيء مسجل بعد.")}</p>
+                  )}
+                </div>
+              ))}
+              {task.decisionNeeded && (
+                <MicroNote>{tSystem(task.decisionNeeded)}</MicroNote>
+              )}
+              <div className="modal-footer">
+                <button className="btn small" onClick={() => setEditing(task)}>
+                  {t("تحديث الملف")} <ArrowUpLeft size={14} />
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <div className="panel">
+          <Empty
+            title={t("لا توجد ملفات حالة بعد.")}
+            detail={t("أنشئ ملف حالة لأول مهمة كي يستطيع البديل إكمالها من نفس النقطة دون إعادة المكتمل.")}
+            icon={ClipboardList}
+            action={t("إنشاء أول ملف حالة")}
+            onAction={() => setEditing("new")}
+          />
+        </div>
+      )}
+      {editing !== null && (
+        <TaskStateEditor task={editing === "new" ? null : editing} p={p} onClose={() => setEditing(null)} />
+      )}
+    </>
+  );
+}
+export function Agents(p: Props) {
+  const { navigate } = p;
   const [selected, setSelected] = useState<string | null>(null);
   const list = [
     {
@@ -144,6 +422,30 @@ export function Agents({ navigate }: Props) {
         </div>
         <Badge>{t("مقفل حاليًا")}</Badge>
       </div>
+      <TaskStatesPanel {...p} />
+      <div className="section-spacer">
+        <SectionHead
+          title={t("دستور Tarezo ومستويات الأوامر")}
+          subtitle={t("قانون ثابت يلغي أي تفويض عام سابق")}
+        />
+      </div>
+      <div className="constitution-grid">
+        <article className="panel constitution-card green">
+          <Badge tone="green">{t("أخضر — نفذ مباشرة")}</Badge>
+          <p>{t("البحث والتحليل، تجهيز المسودات والجداول والتقارير، ترتيب الملفات، إصلاح الأخطاء البسيطة.")}</p>
+        </article>
+        <article className="panel constitution-card amber">
+          <Badge tone="amber">{t("أصفر — نفذ ثم أبلغ")}</Badge>
+          <p>{t("تعديل بسيط على خطة معتمدة، تبديل أداة مجانية ببديلة مجانية، إعادة ترتيب أولويات أسبوع معتمد.")}</p>
+        </article>
+        <article className="panel constitution-card red">
+          <Badge tone="gray">{t("أحمر — ممنوع دون «موافق»")}</Badge>
+          <p>{t("فتح حسابات أو تسجيل الدخول، طلب أو استخدام الهاتف أو Gmail أو كلمة السر أو OTP، نشر فعلي، تغيير سعر، حذف، إنفاق، مراسلة أي جهة باسم المالك.")}</p>
+        </article>
+      </div>
+      <MicroNote>
+        {t("لن تُسلَّم حسابات المالك أبدًا. النظام يجهز كل شيء، والمالك ينشر أو يجدول بنفسه من المنصات الرسمية فقط. رقم نجاح القناة الأولى المقترح لفتح الثانية: 1000 مشترك و100,000 مشاهدة عضوية و3 فيديوهات فوق 10,000 مشاهدة وصفر إنذارات خلال 90 يومًا وبعد 24 فيديو على الأقل.")}
+      </MicroNote>
       <Modal
         open={Boolean(selected)}
         onClose={() => setSelected(null)}
@@ -257,6 +559,21 @@ const services = [
   },
 ];
 export function Integrations(p: Props) {
+  const serviceIdsByName: Record<string, string> = {
+    WhatsApp: "whatsapp",
+    "n8n Community": "n8n",
+    Ollama: "ollama",
+    YouTube: "youtube",
+    "Amazon KDP": "kdp",
+    Gumroad: "gumroad",
+    Printful: "printful",
+    Etsy: "etsy",
+  };
+  const connectionStatusLabel: Record<string, string> = {
+    "not-connected": "غير متصل",
+    planned: "مخطط للربط",
+    blocked: "محظور بانتظار مراجعة",
+  };
   const [selected, setSelected] = useState<(typeof services)[number] | null>(
     null
   );
@@ -269,8 +586,19 @@ export function Integrations(p: Props) {
           "الحالة هنا تعكس الاتصال الفعلي. لا بيانات تجريبية تُعرض كأنها حسابات مربوطة."
         )}
       />
+      <MicroNote>
+        {t(
+          "محرك الأتمتة الداخلي في Tarezo ينفذ المسارات محليًا داخل الموقع فقط. لا مفاتيح API تُحفظ هنا أبدًا؛ الربط الخارجي الفعلي لاحقًا بأسرار خادم وتفويض منصة وبموافقة منفصلة لكل خدمة."
+        )}
+      </MicroNote>
       <div className="service-grid">
-        {services.map(s => (
+        {services.map(s => {
+          const serviceId = serviceIdsByName[s.name];
+          const saved = (p.data.connections ?? []).find(
+            item => item.serviceId === serviceId
+          );
+          const savedStatus = saved?.status ?? "not-connected";
+          return (
           <article className="panel service-card" key={s.name}>
             <div className="service-top">
               <span
@@ -279,8 +607,16 @@ export function Integrations(p: Props) {
               >
                 {s.letter}
               </span>
-              <Badge tone={s.name === "WhatsApp" ? "amber" : "gray"}>
-                {t(s.state)}
+              <Badge
+                tone={
+                  savedStatus === "planned"
+                    ? "amber"
+                    : savedStatus === "blocked"
+                      ? "gray"
+                      : "gray"
+                }
+              >
+                {t(connectionStatusLabel[savedStatus])}
               </Badge>
             </div>
             <h2 dir="ltr" style={{ textAlign: "start" }}>
@@ -291,12 +627,48 @@ export function Integrations(p: Props) {
               <PlugZap size={13} />
               {t(s.kind)}
             </div>
+            <div className="service-actions">
+              <select
+                className="field"
+                aria-label={t("حالة الاتصال")}
+                value={savedStatus}
+                disabled={p.pending}
+                onChange={e =>
+                  p.execute({
+                    type: "setConnectionStatus",
+                    serviceId: serviceId as never,
+                    status: e.target.value as never,
+                  })
+                }
+              >
+                <option value="not-connected">
+                  {t("غير متصل")}
+                </option>
+                <option value="planned">{t("مخطط للربط")}</option>
+                <option value="blocked">
+                  {t("محظور بانتظار مراجعة")}
+                </option>
+              </select>
+              <button
+                className="btn small"
+                disabled={p.pending}
+                onClick={() =>
+                  p.execute({
+                    type: "checkConnection",
+                    serviceId: serviceId as never,
+                  })
+                }
+              >
+                {t("فحص داخلي")}
+              </button>
+            </div>
             <button className="btn" onClick={() => setSelected(s)}>
               {t("متطلبات الربط")}
               <ArrowUpLeft size={14} />
             </button>
           </article>
-        ))}
+          );
+        })}
       </div>
       <Modal
         open={Boolean(selected)}

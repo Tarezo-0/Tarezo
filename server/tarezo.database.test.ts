@@ -12,7 +12,6 @@ const isolated = process.env.MANUS_WEBDEV_TEST_ACTIVE === "1";
 const owner = "tarezo-isolated-owner";
 const context = (openId = owner): TrpcContext => ({
   user: { id: 1, openId, role: "user", teamRole: null, name: "Owner", email: null, loginMethod: "manus", createdAt: new Date(), updatedAt: new Date(), lastSignedIn: new Date() },
-  ownerAuthenticated: openId === owner,
   req: { headers: {} } as TrpcContext["req"], res: {} as TrpcContext["res"],
 });
 const caller = () => appRouter.createCaller(context()).tarezo;
@@ -55,6 +54,27 @@ describe.skipIf(!isolated)("Tarezo real isolated database + actual appRouter", (
     expect(await caller().workspace()).toEqual(result);
   });
 
+  it("saves a Pip free-tool record and keeps it after a fresh Workspace read", async () => {
+    const pipCaller = appRouter.createCaller(context()).pip;
+    const saved = await pipCaller.command({
+      type: "pipSaveTool",
+      name: "أداة اختبار معزولة",
+      freeLimit: "للاختبار فقط",
+      watermark: "لا",
+      referenceImage: "نعم",
+      url: "https://example.invalid/test-tool",
+      verified: true,
+    });
+
+    expect(saved.pipData?.tools).toHaveLength(1);
+    expect(saved.pipData?.tools[0]).toMatchObject({ name: "أداة اختبار معزولة", verified: true });
+
+    // A new owner workspace query represents a page refresh; it must read the stored row.
+    const afterRefresh = await appRouter.createCaller(context()).tarezo.workspace();
+    expect(afterRefresh.pipData?.tools).toEqual(saved.pipData?.tools);
+    expect((await rows())[0].state.pipData?.tools).toEqual(saved.pipData?.tools);
+  });
+
   it("domain failure rolls back first-write initialization and later updates", async () => {
     await expect(caller().command({ type: "requestRun", id: "missing" })).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(await rows()).toHaveLength(0);
@@ -87,7 +107,7 @@ describe.skipIf(!isolated)("Tarezo real isolated database + actual appRouter", (
     expect(stored.revision).toBe(3);
     expect(stored.workflows[0].runs).toBe(1);
     expect(stored.approvals[0].status).toBe("approved");
-    expect(stored.activity.filter(item => item.title === "اكتمل الفحص المحلي فقط")).toHaveLength(1);
+    expect(stored.activity.filter(item => item.title === "اكتمل التنفيذ الداخلي")).toHaveLength(1);
   });
 
   it("two concurrent draft approvals generate only one durable template", async () => {

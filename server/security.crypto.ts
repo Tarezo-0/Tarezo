@@ -55,54 +55,30 @@ export function matchTotpStep(secret: string, code: string, timeMs = Date.now())
   return null;
 }
 
-function deriveKey(secret: string, salt: string, purpose: string): Buffer {
-  if (secret.length < 32) throw new Error("Security signing configuration unavailable");
-  return Buffer.from(hkdfSync("sha256", secret, salt, purpose, 32));
+function deriveKey(purpose: string): Buffer {
+  if (!ENV.cookieSecret) throw new Error("Security signing configuration unavailable");
+  return Buffer.from(hkdfSync("sha256", ENV.cookieSecret, "tarezo-security-v1", purpose, 32));
 }
-function currentKey(purpose: string) {
-  return deriveKey(ENV.sessionSecret, "tarezo-security-v2", purpose);
-}
-function legacyKey(purpose: string) {
-  if (!ENV.legacyTotpSecret || !ENV.legacyTotpProjectId) {
-    throw new Error("Legacy TOTP data needs LEGACY_TOTP_SECRET and LEGACY_TOTP_APP_ID");
-  }
-  return deriveKey(ENV.legacyTotpSecret, "tarezo-security-v1", purpose);
-}
-const aadV2 = (owner: string, purpose: "pending" | "active") => Buffer.from(JSON.stringify(["tarezo-totp-v2", "tarezo", owner, purpose]));
-const aadV1 = (owner: string, purpose: "pending" | "active") => Buffer.from(JSON.stringify(["tarezo-totp-v1", ENV.legacyTotpProjectId, owner, purpose]));
+const aad = (owner: string, purpose: "pending" | "active") => Buffer.from(JSON.stringify(["tarezo-totp-v1", ENV.appId, owner, purpose]));
 
-function encryptWithKey(secret: string, owner: string, purpose: "pending" | "active", key: Buffer, version: "v1" | "v2", aad: Buffer) {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  cipher.setAAD(aad);
-  const ciphertext = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
-  return [version, iv.toString("base64url"), cipher.getAuthTag().toString("base64url"), ciphertext.toString("base64url")].join(".");
-}
-
-/** New TOTP ciphertext uses only SESSION_SECRET; old ciphertext is readable with optional legacy key material. */
+/** AES-256-GCM, random nonce, authenticated owner/project/secret purpose. */
 export function encryptTotpSecret(secret: string, owner: string, purpose: "pending" | "active"): string {
-  return encryptWithKey(secret, owner, purpose, currentKey("secret-encryption"), "v2", aadV2(owner, purpose));
-}
-
-function decryptWithKey(encrypted: string, key: Buffer, aad: Buffer): string {
-  const parts = encrypted.split(".");
-  if (parts.length !== 4) throw new Error("Invalid security ciphertext");
-  const iv = Buffer.from(parts[1], "base64url"), tag = Buffer.from(parts[2], "base64url");
-  if (iv.length !== 12 || tag.length !== 16) throw new Error("Invalid security ciphertext");
-  const decipher = createDecipheriv("aes-256-gcm", key, iv);
-  decipher.setAAD(aad);
-  decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(Buffer.from(parts[3], "base64url")), decipher.final()]).toString("utf8");
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", deriveKey("secret-encryption"), iv);
+  cipher.setAAD(aad(owner, purpose));
+  const ciphertext = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
+  return ["v1", iv.toString("base64url"), cipher.getAuthTag().toString("base64url"), ciphertext.toString("base64url")].join(".");
 }
 
 export function decryptTotpSecret(encrypted: string, owner: string, purpose: "pending" | "active"): string {
-  if (encrypted.startsWith("v2.")) {
-    return decryptWithKey(encrypted, currentKey("secret-encryption"), aadV2(owner, purpose));
-  }
-  if (encrypted.startsWith("v1.")) {
-    return decryptWithKey(encrypted, legacyKey("secret-encryption"), aadV1(owner, purpose));
-  }
-  throw new Error("Invalid security ciphertext");
+  const parts = encrypted.split(".");
+  if (parts.length !== 4 || parts[0] !== "v1") throw new Error("Invalid security ciphertext");
+  const iv = Buffer.from(parts[1], "base64url"), tag = Buffer.from(parts[2], "base64url");
+  if (iv.length !== 12 || tag.length !== 16) throw new Error("Invalid security ciphertext");
+  const decipher = createDecipheriv("aes-256-gcm", deriveKey("secret-encryption"), iv);
+  decipher.setAAD(aad(owner, purpose));
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(Buffer.from(parts[3], "base64url")), decipher.final()]).toString("utf8");
 }
 
 export function enrollmentUri(secret: string, owner: string): string {
@@ -113,16 +89,16 @@ export function enrollmentUri(secret: string, owner: string): string {
 export async function signSecondFactorCookie(owner: string, version: string, nowMs = Date.now()): Promise<string> {
   return new SignJWT({ purpose: "owner-totp", version })
     .setProtectedHeader({ alg: "HS256", typ: "JWT" })
-    .setIssuer("tarezo-security-v2").setAudience("tarezo").setSubject(owner)
+    .setIssuer("tarezo-security-v1").setAudience(ENV.appId).setSubject(owner)
     .setIssuedAt(Math.floor(nowMs / 1000)).setExpirationTime(Math.floor((nowMs + VERIFICATION_TTL_MS) / 1000))
-    .sign(currentKey("verification-cookie"));
+    .sign(deriveKey("verification-cookie"));
 }
 
 export async function verifySecondFactorCookie(token: string | undefined, owner: string, version: string, nowMs = Date.now()): Promise<boolean> {
   if (!token || token.length > 4096) return false;
   try {
-    const { payload } = await jwtVerify(token, currentKey("verification-cookie"), {
-      algorithms: ["HS256"], issuer: "tarezo-security-v2", audience: "tarezo", subject: owner,
+    const { payload } = await jwtVerify(token, deriveKey("verification-cookie"), {
+      algorithms: ["HS256"], issuer: "tarezo-security-v1", audience: ENV.appId, subject: owner,
       currentDate: new Date(nowMs), maxTokenAge: "15m",
     });
     const now = Math.floor(nowMs / 1000);

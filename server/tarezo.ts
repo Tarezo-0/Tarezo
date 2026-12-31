@@ -4,6 +4,8 @@ import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { tarezoWorkspaces } from "../drizzle/schema";
 import { initialWorkspace, makeNodes, type Approval, type Workspace } from "../shared/tarezo";
+import { runWorkflow, type ConnectionState, type Execution, type ServiceId } from "../shared/tarezo";
+import { ENV } from "./_core/env";
 import { protectedProcedure, router } from "./_core/trpc";
 import { getDb } from "./db";
 import { databaseSecurityRepository, requireSecondFactor, type SecurityRepository } from "./security";
@@ -11,11 +13,26 @@ import { databaseSecurityRepository, requireSecondFactor, type SecurityRepositor
 const category = z.enum(["content", "books", "kids", "fashion"]);
 const identifier = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/, "معرّف غير صالح");
 const shortText = (max: number) => z.string().trim().min(1).max(max);
+const clockTime = z.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "وقت غير صالح");
+const dateOnly = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "تاريخ غير صالح").refine(value => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)), "تاريخ غير صالح");
+const listText = (maxItems: number, maxLength: number) => z.array(z.string().trim().min(1).max(maxLength)).max(maxItems);
 const nodeSchema = z.object({
   id: identifier,
-  type: z.enum(["trigger", "research", "agent", "review", "publish"]),
+  type: z.enum(["trigger", "research", "agent", "review", "publish", "condition", "set", "note"]),
   label: shortText(100),
   description: z.string().trim().max(1500),
+  config: z.record(z.string().trim().min(1).max(60), z.string().trim().max(500)).refine(value => Object.keys(value).length <= 20, "إعدادات العقدة تتجاوز الحد").optional(),
+  connectionId: z.enum(["whatsapp", "n8n", "ollama", "youtube", "kdp", "gumroad", "printful", "etsy"]).optional(),
+  enabled: z.boolean().optional(),
+}).strict();
+const timingEntrySchema = z.object({
+  id: identifier,
+  day: shortText(40),
+  market: shortText(80),
+  marketTime: clockTime,
+  moroccoTime: clockTime,
+  contentType: shortText(160),
+  sourceNote: z.string().trim().max(500),
 }).strict();
 
 /** Exact architecture.md fields: unknown fields are rejected, not silently stripped. */
@@ -30,10 +47,17 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("saveSettings"), ownerPhone: z.string().trim().max(16).refine(phone => phone === "" || /^\+[1-9]\d{7,14}$/.test(phone), "استخدم رقمًا دوليًا يبدأ بـ + أو اتركه فارغًا"), dailyBudget: z.number().finite().min(0).max(1_000_000_000) }).strict(),
   z.object({ type: z.literal("createDraft"), projectId: identifier, kind: shortText(80), brief: shortText(4000) }).strict(),
   z.object({ type: z.literal("saveBook"), id: identifier, subtitle: z.string().trim().max(300), chapters: z.array(z.object({ id: identifier, heading: shortText(160), body: z.string().trim().max(20000) }).strict()).min(1).max(60).refine(chapters => new Set(chapters.map(chapter => chapter.id)).size === chapters.length, "معرّفات الفصول يجب أن تكون فريدة") }).strict(),
+  z.object({ type: z.literal("createTimingPlan"), title: shortText(160), weekStart: dateOnly, entries: z.array(timingEntrySchema).min(1).max(14).refine(entries => new Set(entries.map(entry => entry.id)).size === entries.length, "معرّفات عناصر الجدول يجب أن تكون فريدة") }).strict(),
+  z.object({ type: z.literal("decideTimingPlan"), id: identifier, decision: z.enum(["approved", "rejected"]), removeEntryIds: z.array(identifier).max(14).refine(ids => new Set(ids).size === ids.length, "معرّفات العناصر المحذوفة يجب أن تكون فريدة").default([]) }).strict(),
+  z.object({ type: z.literal("saveTaskState"), id: identifier.optional(), code: shortText(40), title: shortText(160), market: z.string().trim().max(80), language: z.string().trim().max(80), platform: z.string().trim().max(80), stage: shortText(120), primaryAgent: shortText(80), backupOne: z.string().trim().max(80), backupTwo: z.string().trim().max(80), attempts: z.number().int().min(0).max(100), maxAttempts: z.number().int().min(1).max(100), completed: listText(30, 300), outputs: listText(30, 300), remaining: listText(30, 300), errors: listText(20, 500), decisionNeeded: z.string().trim().max(1000).optional() }).strict().refine(value => value.attempts <= value.maxAttempts, "المحاولات المستعملة تتجاوز الحد الأقصى"),
+  z.object({ type: z.literal("setConnectionStatus"), serviceId: z.enum(["whatsapp", "n8n", "ollama", "youtube", "kdp", "gumroad", "printful", "etsy"]), status: z.enum(["not-connected", "planned", "blocked"]) }).strict(),
+  z.object({ type: z.literal("checkConnection"), serviceId: z.enum(["whatsapp", "n8n", "ollama", "youtube", "kdp", "gumroad", "printful", "etsy"]) }).strict(),
 ]);
 export type TarezoCommand = z.infer<typeof commandSchema>;
 
-const LIMITS = { projects: 500, workflows: 500, approvals: 2000, artifacts: 1000, activity: 500, stateBytes: 4_000_000 } as const;
+const LIMITS = { projects: 500, workflows: 500, approvals: 2000, artifacts: 1000, activity: 500, timingPlans: 200, taskStates: 200, stateBytes: 4_000_000 } as const;
+const LIMITS_WITH_EXECUTIONS = { ...LIMITS, executions: 200 } as const;
+const SERVICE_NAMES: Record<ServiceId, string> = { whatsapp: "WhatsApp", n8n: "n8n Community", ollama: "Ollama", youtube: "YouTube", kdp: "Amazon KDP", gumroad: "Gumroad", printful: "Printful", etsy: "Etsy" };
 const fail = (code: "BAD_REQUEST" | "NOT_FOUND" | "CONFLICT" | "PRECONDITION_FAILED", message: string): never => { throw new TRPCError({ code, message }); };
 const ensureRoom = (count: number, max: number) => {
   if (count >= max) fail("PRECONDITION_FAILED", "وصلت مساحة العمل إلى الحد المسموح لهذه البيانات");
@@ -157,12 +181,14 @@ export function applyCommand(current: Workspace, command: TarezoCommand): Worksp
         const flow = workflow(approval.workflowId ?? "");
         if (flow.version !== approval.workflowVersion) fail("CONFLICT", "تغيّر إصدار المسار؛ أرسل طلب مراجعة جديدًا");
         flow.runs++;
-        const notes = [
-          !flow.nodes.some(node => node.type === "trigger") ? "لا توجد عقدة بداية" : "عقدة البداية موجودة",
-          !flow.nodes.some(node => node.type === "review") ? "تحتاج عقدة مراجعة بشرية قبل أي إنتاج مستقبلي" : "عقدة المراجعة موجودة",
-          flow.nodes.some(node => node.type === "publish") ? "عقدة النشر غير متصلة ولم تُنفّذ" : "لا توجد عقدة نشر",
-        ];
-        activity("اكتمل الفحص المحلي فقط", `«${flow.name}» — الإصدار ${flow.version}، ${flow.nodes.length} عقدة. ${notes.join("؛ ")}. لا اتصال AI أو تنفيذ عقد خارجي أو إنفاق.`, "success");
+        state.executions ??= [];
+        const result = runWorkflow(flow.nodes, state.connections ?? []);
+        const execution: Execution = { id: randomUUID(), workflowId: flow.id, workflowVersion: flow.version, status: result.status, steps: result.steps, createdAt: time };
+        state.executions.unshift(execution);
+        state.executions = state.executions.slice(0, LIMITS_WITH_EXECUTIONS.executions);
+        staleApprovals(flow.id);
+        const statusText = result.status === "completed" ? "اكتمل المسار داخليًا" : result.status === "halted" ? "توقف المسار عند شرط" : "توقف المسار عند عقدة غير مربوطة";
+        activity("اكتمل التنفيذ الداخلي", `«${flow.name}» — الإصدار ${flow.version}، ${flow.nodes.length} عقدة. ${statusText}. سُجل التنفيذ في سير العمل. لا اتصال AI أو تنفيذ خارجي أو نشر أو إنفاق.`, "success");
       } else {
         const target = project(approval.projectId ?? "");
         ensureRoom(state.artifacts.length, LIMITS.artifacts);
@@ -224,6 +250,87 @@ export function applyCommand(current: Workspace, command: TarezoCommand): Worksp
       activity("حُفظ مخطوط الكتاب", `«${artifact.title}» — الإصدار ${book.version}، ${command.chapters.length} فصول. الحفظ محلي فقط؛ لا نشر أو بيع تلقائي.`);
       break;
     }
+    case "createTimingPlan": {
+      requireRunning(state);
+      state.timingPlans ??= [];
+      ensureRoom(state.timingPlans.length, LIMITS.timingPlans);
+      state.timingPlans.unshift({
+        id: randomUUID(), title: command.title, weekStart: command.weekStart,
+        entries: structuredClone(command.entries), status: "pending", version: 1, createdAt: time,
+      });
+      activity("أُنشئ جدول أسبوعي مقترح", `«${command.title}» — ${command.entries.length} عناصر بانتظار موافقتك على الحزمة كاملة. لم يُجدوَل أو يُنشر أي شيء خارجيًا.`);
+      break;
+    }
+    case "decideTimingPlan": {
+      state.timingPlans ??= [];
+      const plan = state.timingPlans.find(item => item.id === command.id) ?? fail("NOT_FOUND", "الجدول الأسبوعي غير موجود");
+      if (plan.status !== "pending") fail("CONFLICT", "هذا الجدول حُسم من قبل؛ لا يمكن استهلاكه مرة أخرى");
+      if (command.removeEntryIds.length) {
+        const known = new Set(plan.entries.map(entry => entry.id));
+        if (command.removeEntryIds.some(id => !known.has(id))) fail("BAD_REQUEST", "عنصر محذوف غير موجود في هذا الجدول");
+        if (command.removeEntryIds.length >= plan.entries.length && command.decision === "approved") fail("BAD_REQUEST", "لا يمكن اعتماد جدول بعد حذف كل عناصره؛ احذف الجدول كاملًا بالرفض");
+        plan.entries = plan.entries.filter(entry => !command.removeEntryIds.includes(entry.id));
+        plan.version++;
+      }
+      if (command.decision === "rejected") {
+        plan.status = "rejected";
+        plan.decidedAt = time;
+        plan.version++;
+        activity("رُفض الجدول الأسبوعي", `«${plan.title}» — ${plan.entries.length} عناصر متبقية. لم يُجدوَل أي شيء خارجيًا.`, "warning");
+        break;
+      }
+      requireRunning(state);
+      plan.status = "approved";
+      plan.decidedAt = time;
+      plan.version++;
+      activity("اعُتمد الجدول الأسبوعي", `«${plan.title}» — ${plan.entries.length} عناصر. الاعتماد مسجل داخليًا فقط؛ الجدولة تتم يدويًا بأدوات المنصات الرسمية.`, "success");
+      break;
+    }
+    case "saveTaskState": {
+      state.taskStates ??= [];
+      const existing = command.id ? state.taskStates.find(item => item.id === command.id) : undefined;
+      if (command.id && !existing) fail("NOT_FOUND", "ملف الحالة غير موجود");
+      if (existing && existing.code !== command.code) fail("CONFLICT", "رقم المهمة لا يتطابق مع ملف الحالة الموجود");
+      const duplicate = state.taskStates.find(item => item.code === command.code && item.id !== command.id);
+      if (duplicate) fail("CONFLICT", "يوجد ملف حالة آخر بنفس رقم المهمة");
+      if (!existing) {
+        requireRunning(state);
+        ensureRoom(state.taskStates.length, LIMITS.taskStates);
+      }
+      const record = {
+        id: existing?.id ?? randomUUID(), code: command.code, title: command.title,
+        market: command.market, language: command.language, platform: command.platform,
+        stage: command.stage, primaryAgent: command.primaryAgent, backupOne: command.backupOne,
+        backupTwo: command.backupTwo, attempts: command.attempts, maxAttempts: command.maxAttempts,
+        completed: [...command.completed], outputs: [...command.outputs],
+        remaining: [...command.remaining], errors: [...command.errors],
+        ...(command.decisionNeeded ? { decisionNeeded: command.decisionNeeded } : {}),
+        updatedAt: time,
+      };
+      if (existing) {
+        state.taskStates = state.taskStates.map(item => item.id === existing.id ? record : item);
+      } else {
+        state.taskStates.unshift(record);
+      }
+      activity(existing ? "حُدّث ملف حالة مهمة" : "أُنشئ ملف حالة مهمة", `المهمة ${command.code} — المرحلة: ${command.stage}. المحاولات ${command.attempts}/${command.maxAttempts}.`);
+      break;
+    }
+    case "setConnectionStatus": {
+      state.connections ??= [];
+      const record: ConnectionState = { serviceId: command.serviceId, status: command.status, updatedAt: time };
+      const index = state.connections.findIndex(item => item.serviceId === command.serviceId);
+      if (index >= 0) state.connections[index] = record; else state.connections.unshift(record);
+      const statusText = command.status === "planned" ? "مخطط للربط" : command.status === "blocked" ? "محظور بانتظار مراجعة" : "غير متصل";
+      activity("حُدّثت حالة تكامل", `${SERVICE_NAMES[command.serviceId]}: ${statusText}. لا اتصال شبكي ولم تُحفظ أي مفاتيح.`);
+      break;
+    }
+    case "checkConnection": {
+      requireRunning(state);
+      const current = (state.connections ?? []).find(item => item.serviceId === command.serviceId);
+      const statusText = !current || current.status === "not-connected" ? "غير متصل" : current.status === "planned" ? "مخطط للربط" : "محظور بانتظار مراجعة";
+      activity("فحص داخلي لتكامل", `${SERVICE_NAMES[command.serviceId]}: ${statusText}. فحص داخلي فقط؛ لا اتصال شبكي ولا مفاتيح.`);
+      break;
+    }
   }
   if (!Number.isSafeInteger(state.revision) || state.revision >= 2_147_483_647) fail("PRECONDITION_FAILED", "بلغت مساحة العمل حد الإصدارات");
   state.revision++;
@@ -234,6 +341,7 @@ export function applyCommand(current: Workspace, command: TarezoCommand): Worksp
 export interface WorkspaceRepository {
   read(ownerOpenId: string): Promise<Workspace>;
   command(ownerOpenId: string, input: TarezoCommand): Promise<Workspace>;
+  mutate(ownerOpenId: string, transition: (current: Workspace) => Workspace): Promise<Workspace>;
 }
 
 class RevisionConflict extends Error {}
@@ -264,6 +372,9 @@ export const databaseWorkspaceRepository: WorkspaceRepository = {
     }
   },
   async command(ownerOpenId, input) {
+    return databaseWorkspaceRepository.mutate(ownerOpenId, current => applyCommand(current, input));
+  },
+  async mutate(ownerOpenId, transition) {
     const db = await getDb();
     if (!db) throw unavailable();
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -274,7 +385,7 @@ export const databaseWorkspaceRepository: WorkspaceRepository = {
           await tx.insert(tarezoWorkspaces).values({ ownerOpenId, state: initialWorkspace(), revision: 0 }).onDuplicateKeyUpdate({ set: { ownerOpenId: sql`${tarezoWorkspaces.ownerOpenId}` } });
           const [row] = await tx.select().from(tarezoWorkspaces).where(eq(tarezoWorkspaces.ownerOpenId, ownerOpenId)).limit(1).for("update");
           if (!row || row.ownerOpenId !== ownerOpenId || row.state.revision !== row.revision) throw unavailable();
-          const next = applyCommand(row.state, input);
+          const next = transition(row.state);
           const result = await tx.update(tarezoWorkspaces).set({ state: next, revision: next.revision, updatedAt: new Date() }).where(and(eq(tarezoWorkspaces.id, row.id), eq(tarezoWorkspaces.ownerOpenId, ownerOpenId), eq(tarezoWorkspaces.revision, row.revision)));
           if (result[0].affectedRows !== 1) throw new RevisionConflict();
           return next;
@@ -309,6 +420,9 @@ export function createOwnerCommandLimiter(limit = 60, windowMs = 60_000, now = D
 /** Auth is identity equality, independent of role, teamRole and first-visitor status. */
 export function createTarezoRouter(repository: WorkspaceRepository = databaseWorkspaceRepository, limit = createOwnerCommandLimiter(), securityRepository: SecurityRepository = databaseSecurityRepository) {
   const ownerProcedure = protectedProcedure.use(async ({ ctx, next }) => {
+    if (!ENV.ownerOpenId || ctx.user.openId !== ENV.ownerOpenId) {
+      throw new TRPCError({ code: "FORBIDDEN", message: "هذه المساحة خاصة بمالك المشروع فقط" });
+    }
     await requireSecondFactor(ctx.req, ctx.user, securityRepository);
     return next({ ctx: { ...ctx, user: ctx.user } });
   });
