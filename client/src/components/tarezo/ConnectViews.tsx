@@ -11,7 +11,7 @@ import { ArrowLeft, Check, ExternalLink, KeyRound, Loader2, Play } from "lucide-
 
 type Props = { data: Workspace; navigate: (path: string) => void; execute: Execute; pending: boolean; onCreate: (kind: "project" | "workflow" | "draft") => void; onApproval: (a: Workspace["approvals"][number]) => void; onProject: (p: Workspace["projects"][number]) => void };
 type Step = { label: string; hint: string; url: string; cta: string; paste?: boolean };
-type Service = { id: ConnectServiceId; title: string; note?: string; needsKey: boolean; steps: Step[] };
+type Service = { id: ConnectServiceId; title: string; note?: string; needsKey: boolean; manualGuide?: boolean; steps: Step[] };
 
 const SERVICES: Service[] = [
   {
@@ -21,6 +21,30 @@ const SERVICES: Service[] = [
       { label: "افتح أداة التوليد وارفع الصورة المرجعية", hint: "في Pika افتح إنشاء فيديو، ارفع صورة Pip وBruno كمرجع بصري إن ظهر خيار الصورة المرجعية.", url: "https://pika.art/", cta: "افتح أداة التوليد" },
       { label: "الصق برومبت المشهد ثم حمّل الناتج", hint: "انسخ برومبت المشهد من صندوق التوليد في خط إنتاج Pip Post، الصقه هنا، ولّد، ثم حمّل الفيديو.", url: "https://pika.art/", cta: "افتح أداة التوليد" },
       { label: "ارفع الناتج في Tarezo", hint: "ارجع إلى خط إنتاج Pip Post وارفع الفيديو في خانة المشهد نفسه.", url: "/pip-production", cta: "اذهب إلى صندوق التوليد في Tarezo" },
+    ],
+  },
+  {
+    id: "dreamina", title: "Dreamina", needsKey: false, manualGuide: true,
+    steps: [
+      { label: "ولّد المشهد يدويًا بالصورة المرجعية", hint: "ارفع الصورة المرجعية، الصق برومبت المشهد من خط إنتاج Pip Post، ثم نزّل الفيديو وارفعه في Tarezo.", url: "https://dreamina.capcut.com/ai-tool/home?need_login=true&type=video", cta: "افتح مولّد الفيديو في Dreamina" },
+    ],
+  },
+  {
+    id: "wan22", title: "Wan 2.2", needsKey: false, manualGuide: true, note: "مرشد يدوي فقط؛ تحقق من ظهور Wan 2.2 في المنصة قبل الاعتماد عليه.",
+    steps: [
+      { label: "افتح أداة Wan وتحقق من توفر Wan 2.2", hint: "إن ظهر Wan 2.2، اختر صورة إلى فيديو وارفع المرجع والصق البرومبت؛ نزّل الناتج وارفعه إلى Tarezo.", url: "https://wan.video/", cta: "افتح منصة Wan الرسمية" },
+    ],
+  },
+  {
+    id: "capcut", title: "CapCut", needsKey: false, manualGuide: true,
+    steps: [
+      { label: "ركّب المشاهد يدويًا في CapCut", hint: "ارفع المشاهد التي نزّلتها، رتّبها وأضف الصوت، ثم صدّر الفيديو إلى جهازك؛ النشر يبقى يدويًا منك.", url: "https://www.capcut.com/editor", cta: "افتح محرر CapCut" },
+    ],
+  },
+  {
+    id: "opencut", title: "OpenCut", needsKey: false, manualGuide: true,
+    steps: [
+      { label: "ابدأ مشروع تركيب في OpenCut", hint: "أنشئ مشروعًا، استورد المشاهد ورتّبها، ثم صدّر الفيديو؛ لا يتم رفعه أو نشره تلقائيًا.", url: "https://opencut.app/projects", cta: "افتح مشاريع OpenCut" },
     ],
   },
   {
@@ -76,14 +100,14 @@ function ServiceCard({ svc, p }: { svc: Service; p: Props }) {
   });
   const total = svc.steps.length;
   const done = current >= total - 1 && !!saved?.verifiedName;
-  const statusText = saved?.verifiedName ? t("مربوط ويعمل") : current > 0 || saved?.hasSecret ? t("بانتظار خطوتك") : t("غير مربوط");
+  const statusText = svc.manualGuide ? t("مرشد يدوي — غير مربوط") : saved?.verifiedName ? t("مربوط ويعمل") : current > 0 || saved?.hasSecret ? t("بانتظار خطوتك") : t("غير مربوط");
   const s = svc.steps[Math.min(current, total - 1)];
   const go = (n: number) => { setStep(n); setStepMut.mutate({ service: svc.id, step: n }); };
   return (
     <article className="panel" style={{ padding: 18, marginBottom: 16 }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
         <h3 style={{ margin: 0 }}>{svc.title}</h3>
-        <Badge tone={saved?.verifiedName ? "green" : current > 0 ? "amber" : "gray"}>{statusText}{saved?.verifiedName ? `: ${saved.verifiedName}` : ""}</Badge>
+        <Badge tone={saved?.verifiedName ? "green" : current > 0 && !svc.manualGuide ? "amber" : "gray"}>{statusText}{saved?.verifiedName ? `: ${saved.verifiedName}` : ""}</Badge>
       </div>
       {svc.note && <p style={{ fontSize: 12, color: "var(--muted-foreground)" }}>{svc.note}</p>}
       <p style={{ fontSize: 12 }}>{t("الخطوة")} {Math.min(current + 1, total)} {t("من")} {total}</p>

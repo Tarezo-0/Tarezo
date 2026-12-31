@@ -11,7 +11,7 @@ import { requireSecondFactor } from "./security";
 import { getDb } from "./db";
 import { databaseWorkspaceRepository, type WorkspaceRepository } from "./tarezo";
 
-export const CONNECT_SERVICES: ConnectServiceId[] = ["video-tool", "youtube", "meta", "tiktok", "kdp"];
+export const CONNECT_SERVICES: ConnectServiceId[] = ["video-tool", "dreamina", "wan22", "capcut", "opencut", "youtube", "meta", "tiktok", "kdp"];
 
 function key() { return createHash("sha256").update(`${ENV.cookieSecret}|${ENV.appId}|tarezo-connect-v1`).digest(); }
 function enc(text: string, owner: string, service: string) {
@@ -47,7 +47,7 @@ async function persistConnect(owner: string, mutate: (ws: Workspace) => Workspac
   });
 }
 
-const serviceSchema = z.enum(["video-tool", "youtube", "meta", "tiktok", "kdp"]);
+const serviceSchema = z.enum(["video-tool", "dreamina", "wan22", "capcut", "opencut", "youtube", "meta", "tiktok", "kdp"]);
 const ownerOnly = protectedProcedure.use(async ({ ctx, next }) => {
   if (!ENV.ownerOpenId || !ctx.user || ctx.user.openId !== ENV.ownerOpenId) throw new TRPCError({ code: "FORBIDDEN", message: "هذه المساحة خاصة بمالك المشروع فقط" });
   await requireSecondFactor(ctx.req, ctx.user);
