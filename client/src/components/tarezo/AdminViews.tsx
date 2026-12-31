@@ -36,6 +36,7 @@ import {
 import { Badge, IconBox, Empty, Modal, MicroNote, SectionHead } from "./UI";
 import { PageHeading } from "./WorkViews";
 import type { Execute } from "./types";
+import { AI_PROVIDER_IDS, AI_PROVIDER_LABELS, DEFAULT_AI_ROUTING, type AiProviderId, type AiRouting } from "@shared/ai-routing";
 
 type Props = {
   data: Workspace;
@@ -965,10 +966,12 @@ export function Settings(
 ) {
   const [phone, setPhone] = useState(p.data.settings.ownerPhone);
   const [budget, setBudget] = useState(String(p.data.settings.dailyBudget));
+  const [aiRouting, setAiRouting] = useState<AiRouting>(p.data.settings.aiRouting ?? DEFAULT_AI_ROUTING);
   useEffect(() => {
     setPhone(p.data.settings.ownerPhone);
     setBudget(String(p.data.settings.dailyBudget));
-  }, [p.data.settings.ownerPhone, p.data.settings.dailyBudget]);
+    setAiRouting(p.data.settings.aiRouting ?? DEFAULT_AI_ROUTING);
+  }, [p.data.settings.ownerPhone, p.data.settings.dailyBudget, p.data.settings.aiRouting]);
   return (
     <>
       <PageHeading
@@ -993,6 +996,7 @@ export function Settings(
                 type: "saveSettings",
                 ownerPhone: phone.trim(),
                 dailyBudget: Number(budget),
+                aiRouting,
               });
             }}
             className="form-stack"
@@ -1034,6 +1038,42 @@ export function Settings(
                 "البداية بحد صفر. هذا حقل تخطيط وليس محفظة أو نظام دفع؛ لا تكاليف فعلية تُنفذ من هذا التطبيق."
               )}
             </MicroNote>
+            <section className="panel" style={{ padding: 16, display: "grid", gap: 14 }}>
+              <div>
+                <h3 style={{ margin: "0 0 6px" }}>{t("توزيع المهام على النماذج")}</h3>
+                <p style={{ margin: 0 }}>{t("اختر مزودًا ومعرّف موديل لكل مهمة. هذه إعدادات محفوظة فقط؛ لا يبدأ توليد أو اتصال تلقائي.")}</p>
+              </div>
+              {([
+                ["pipScenario", "سيناريو Pip Post"],
+                ["books", "كتابة الكتب"],
+                ["quickTasks", "المهام السريعة"],
+              ] as const).map(([task, title]) => {
+                const route = aiRouting[task];
+                const update = (patch: Partial<typeof route>) => setAiRouting(current => ({ ...current, [task]: { ...current[task], ...patch } }));
+                return (
+                  <div key={task} className="form-stack" style={{ borderTop: "1px solid var(--border)", paddingTop: 12 }}>
+                    <strong>{t(title)}</strong>
+                    <label>{t("المزود الأساسي")}
+                      <select className="field" value={route.provider} onChange={e => update({ provider: e.target.value as AiProviderId })}>
+                        {AI_PROVIDER_IDS.map(provider => <option key={provider} value={provider}>{AI_PROVIDER_LABELS[provider]}</option>)}
+                      </select>
+                    </label>
+                    <label>{t("معرّف الموديل الأساسي")}
+                      <input className="field" dir="ltr" maxLength={160} placeholder={t("أدخل معرّف الموديل من قائمة المزود") } value={route.modelId} onChange={e => update({ modelId: e.target.value })} />
+                    </label>
+                    <label>{t("المزود الاحتياطي")}
+                      <select className="field" value={route.fallbackProvider} onChange={e => update({ fallbackProvider: e.target.value as AiProviderId })}>
+                        {AI_PROVIDER_IDS.map(provider => <option key={provider} value={provider}>{AI_PROVIDER_LABELS[provider]}</option>)}
+                      </select>
+                    </label>
+                    <label>{t("معرّف الموديل الاحتياطي")}
+                      <input className="field" dir="ltr" maxLength={160} placeholder={t("أدخل معرّف الموديل الاحتياطي") } value={route.fallbackModelId} onChange={e => update({ fallbackModelId: e.target.value })} />
+                    </label>
+                  </div>
+                );
+              })}
+              <MicroNote>{t("الإعداد الافتراضي: Pip على Gemini، الكتب على OpenAI، والمهام السريعة على Groq؛ OpenRouter وDeepSeek متاحان كبدائل يدوية. لا يحدث تحويل تلقائي عند الفشل.")}</MicroNote>
+            </section>
             <div className="settings-actions">
               <button
                 type="submit"

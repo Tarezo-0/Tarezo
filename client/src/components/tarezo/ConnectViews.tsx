@@ -48,6 +48,26 @@ const SERVICES: Service[] = [
     ],
   },
   {
+    id: "gemini", title: "Gemini", needsKey: true,
+    steps: [{ label: "أنشئ مفتاح Gemini والصقه للفحص", hint: "أنشئ مفتاح API في Google AI Studio، الصقه في الخانة أدناه ثم اضغط «حفظ وفحص». البرنامج يستخدم فحص قراءة فقط.", url: "https://aistudio.google.com/apikey", cta: "افتح صفحة مفاتيح Gemini" }],
+  },
+  {
+    id: "openai", title: "OpenAI", needsKey: true,
+    steps: [{ label: "أنشئ مفتاح OpenAI والصقه للفحص", hint: "أنشئ مفتاح API من صفحة OpenAI، الصقه في الخانة أدناه ثم اضغط «حفظ وفحص». الفحص لا يولّد محتوى.", url: "https://platform.openai.com/api-keys", cta: "افتح صفحة مفاتيح OpenAI" }],
+  },
+  {
+    id: "groq", title: "Groq", needsKey: true,
+    steps: [{ label: "أنشئ مفتاح Groq والصقه للفحص", hint: "أنشئ مفتاحًا من لوحة Groq، الصقه في الخانة أدناه ثم اضغط «حفظ وفحص». الفحص يقرأ قائمة النماذج فقط.", url: "https://console.groq.com/keys", cta: "افتح صفحة مفاتيح Groq" }],
+  },
+  {
+    id: "openrouter", title: "OpenRouter", needsKey: true,
+    steps: [{ label: "أنشئ مفتاح OpenRouter والصقه للفحص", hint: "أنشئ مفتاحًا من صفحة OpenRouter، الصقه في الخانة أدناه ثم اضغط «حفظ وفحص» للتحقق من قراءة بيانات المفتاح.", url: "https://openrouter.ai/keys", cta: "افتح صفحة مفاتيح OpenRouter" }],
+  },
+  {
+    id: "deepseek", title: "DeepSeek", needsKey: true,
+    steps: [{ label: "أنشئ مفتاح DeepSeek والصقه للفحص", hint: "أنشئ مفتاح API من DeepSeek Platform، الصقه في الخانة أدناه ثم اضغط «حفظ وفحص». الفحص يقرأ قائمة النماذج فقط.", url: "https://platform.deepseek.com/api_keys", cta: "افتح صفحة مفاتيح DeepSeek" }],
+  },
+  {
     id: "youtube", title: "YouTube", needsKey: true,
     steps: [
       { label: "أنشئ مشروعًا جديدًا في Google Cloud", hint: "سجّل بحساب Google واضغط «إنشاء مشروع» وسمّه Tarezo.", url: "https://console.cloud.google.com/projectcreate", cta: "أنشئ المشروع الآن" },

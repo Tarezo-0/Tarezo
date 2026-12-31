@@ -5,6 +5,7 @@ import { z } from "zod";
 import { tarezoWorkspaces } from "../drizzle/schema";
 import { initialWorkspace, makeNodes, type Approval, type Workspace } from "../shared/tarezo";
 import { runWorkflow, type ConnectionState, type Execution, type ServiceId } from "../shared/tarezo";
+import { AI_PROVIDER_IDS } from "../shared/ai-routing";
 import { ENV } from "./_core/env";
 import { protectedProcedure, router } from "./_core/trpc";
 import { getDb } from "./db";
@@ -34,6 +35,17 @@ const timingEntrySchema = z.object({
   contentType: shortText(160),
   sourceNote: z.string().trim().max(500),
 }).strict();
+const aiTaskRouteSchema = z.object({
+  provider: z.enum(AI_PROVIDER_IDS),
+  modelId: z.string().trim().max(160),
+  fallbackProvider: z.enum(AI_PROVIDER_IDS),
+  fallbackModelId: z.string().trim().max(160),
+}).strict();
+const aiRoutingSchema = z.object({
+  pipScenario: aiTaskRouteSchema,
+  books: aiTaskRouteSchema,
+  quickTasks: aiTaskRouteSchema,
+}).strict();
 
 /** Exact architecture.md fields: unknown fields are rejected, not silently stripped. */
 export const commandSchema = z.discriminatedUnion("type", [
@@ -44,7 +56,7 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("requestRun"), id: identifier }).strict(),
   z.object({ type: z.literal("decideApproval"), id: identifier, decision: z.enum(["approved", "rejected"]) }).strict(),
   z.object({ type: z.literal("setEmergency"), enabled: z.boolean() }).strict(),
-  z.object({ type: z.literal("saveSettings"), ownerPhone: z.string().trim().max(16).refine(phone => phone === "" || /^\+[1-9]\d{7,14}$/.test(phone), "استخدم رقمًا دوليًا يبدأ بـ + أو اتركه فارغًا"), dailyBudget: z.number().finite().min(0).max(1_000_000_000) }).strict(),
+  z.object({ type: z.literal("saveSettings"), ownerPhone: z.string().trim().max(16).refine(phone => phone === "" || /^\+[1-9]\d{7,14}$/.test(phone), "استخدم رقمًا دوليًا يبدأ بـ + أو اتركه فارغًا"), dailyBudget: z.number().finite().min(0).max(1_000_000_000), aiRouting: aiRoutingSchema.optional() }).strict(),
   z.object({ type: z.literal("createDraft"), projectId: identifier, kind: shortText(80), brief: shortText(4000) }).strict(),
   z.object({ type: z.literal("saveBook"), id: identifier, subtitle: z.string().trim().max(300), chapters: z.array(z.object({ id: identifier, heading: shortText(160), body: z.string().trim().max(20000) }).strict()).min(1).max(60).refine(chapters => new Set(chapters.map(chapter => chapter.id)).size === chapters.length, "معرّفات الفصول يجب أن تكون فريدة") }).strict(),
   z.object({ type: z.literal("createTimingPlan"), title: shortText(160), weekStart: dateOnly, entries: z.array(timingEntrySchema).min(1).max(14).refine(entries => new Set(entries.map(entry => entry.id)).size === entries.length, "معرّفات عناصر الجدول يجب أن تكون فريدة") }).strict(),
@@ -235,7 +247,8 @@ export function applyCommand(current: Workspace, command: TarezoCommand): Worksp
     case "saveSettings": {
       state.settings.ownerPhone = command.ownerPhone;
       state.settings.dailyBudget = command.dailyBudget;
-      activity("حُفظت الإعدادات", "الرقم والميزانية معلومات تخطيط فقط؛ لا اتصال واتساب أو إرسال أو تفويض إنفاق.");
+      if (command.aiRouting) state.settings.aiRouting = structuredClone(command.aiRouting);
+      activity("حُفظت الإعدادات", "الرقم والميزانية معلومات تخطيط فقط؛ توزيع الموديلات إعداد محفوظ ولا يشغّل توليدًا أو اتصالًا تلقائيًا.");
       break;
     }
     case "saveBook": {

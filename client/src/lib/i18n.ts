@@ -614,6 +614,40 @@ const english: Record<string, string> = {
   "حد الميزانية اليومي المخطط — USD": "Planned daily budget limit — USD",
   "البداية بحد صفر. هذا حقل تخطيط وليس محفظة أو نظام دفع؛ لا تكاليف فعلية تُنفذ من هذا التطبيق.":
     "Start with a zero limit. This is a planning field, not a wallet or payment system; no actual costs are incurred by this app.",
+  "توزيع المهام على النماذج": "Task-to-model routing",
+  "اختر مزودًا ومعرّف موديل لكل مهمة. هذه إعدادات محفوظة فقط؛ لا يبدأ توليد أو اتصال تلقائي.":
+    "Choose a provider and model ID for each task. These are saved preferences only; no generation or automatic connection starts.",
+  "سيناريو Pip Post": "Pip Post scenario",
+  "كتابة الكتب": "Book writing",
+  "المهام السريعة": "Quick tasks",
+  "المزود الأساسي": "Primary provider",
+  "معرّف الموديل الأساسي": "Primary model ID",
+  "أدخل معرّف الموديل من قائمة المزود": "Enter a model ID from the provider’s list",
+  "المزود الاحتياطي": "Fallback provider",
+  "معرّف الموديل الاحتياطي": "Fallback model ID",
+  "أدخل معرّف الموديل الاحتياطي": "Enter a fallback model ID",
+  "الإعداد الافتراضي: Pip على Gemini، الكتب على OpenAI، والمهام السريعة على Groq؛ OpenRouter وDeepSeek متاحان كبدائل يدوية. لا يحدث تحويل تلقائي عند الفشل.":
+    "Defaults: Pip uses Gemini, books use OpenAI, and quick tasks use Groq; OpenRouter and DeepSeek are available as manual alternatives. No automatic failover occurs.",
+  "أنشئ مفتاح Gemini والصقه للفحص": "Create a Gemini key and paste it for checking",
+  "أنشئ مفتاح API في Google AI Studio، الصقه في الخانة أدناه ثم اضغط «حفظ وفحص». البرنامج يستخدم فحص قراءة فقط.":
+    "Create an API key in Google AI Studio, paste it below, then select Save and check. The app uses a read-only check.",
+  "افتح صفحة مفاتيح Gemini": "Open Gemini API keys",
+  "أنشئ مفتاح OpenAI والصقه للفحص": "Create an OpenAI key and paste it for checking",
+  "أنشئ مفتاح API من صفحة OpenAI، الصقه في الخانة أدناه ثم اضغط «حفظ وفحص». الفحص لا يولّد محتوى.":
+    "Create an API key on OpenAI, paste it below, then select Save and check. The check does not generate content.",
+  "افتح صفحة مفاتيح OpenAI": "Open OpenAI API keys",
+  "أنشئ مفتاح Groq والصقه للفحص": "Create a Groq key and paste it for checking",
+  "أنشئ مفتاحًا من لوحة Groq، الصقه في الخانة أدناه ثم اضغط «حفظ وفحص». الفحص يقرأ قائمة النماذج فقط.":
+    "Create a key in the Groq console, paste it below, then select Save and check. The check only reads the model list.",
+  "افتح صفحة مفاتيح Groq": "Open Groq API keys",
+  "أنشئ مفتاح OpenRouter والصقه للفحص": "Create an OpenRouter key and paste it for checking",
+  "أنشئ مفتاحًا من صفحة OpenRouter، الصقه في الخانة أدناه ثم اضغط «حفظ وفحص» للتحقق من قراءة بيانات المفتاح.":
+    "Create a key on OpenRouter, paste it below, then select Save and check to verify read access to key information.",
+  "افتح صفحة مفاتيح OpenRouter": "Open OpenRouter API keys",
+  "أنشئ مفتاح DeepSeek والصقه للفحص": "Create a DeepSeek key and paste it for checking",
+  "أنشئ مفتاح API من DeepSeek Platform، الصقه في الخانة أدناه ثم اضغط «حفظ وفحص». الفحص يقرأ قائمة النماذج فقط.":
+    "Create an API key in DeepSeek Platform, paste it below, then select Save and check. The check only reads the model list.",
+  "افتح صفحة مفاتيح DeepSeek": "Open DeepSeek API keys",
   "حفظ الإعدادات": "Save settings",
   "قواعد التشغيل": "Operating rules",
   "قواعد ثابتة تحافظ على القرار في يدك.":

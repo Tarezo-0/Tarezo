@@ -10,8 +10,9 @@ import { protectedProcedure, router } from "./_core/trpc";
 import { requireSecondFactor } from "./security";
 import { getDb } from "./db";
 import { databaseWorkspaceRepository, type WorkspaceRepository } from "./tarezo";
+import { AI_PROVIDER_IDS, AI_PROVIDER_LABELS, type AiProviderId } from "../shared/ai-routing";
 
-export const CONNECT_SERVICES: ConnectServiceId[] = ["video-tool", "dreamina", "wan22", "capcut", "opencut", "youtube", "meta", "tiktok", "kdp"];
+export const CONNECT_SERVICES: ConnectServiceId[] = ["video-tool", "dreamina", "wan22", "capcut", "opencut", "gemini", "openai", "groq", "openrouter", "deepseek", "youtube", "meta", "tiktok", "kdp"];
 
 function key() { return createHash("sha256").update(`${ENV.cookieSecret}|${ENV.appId}|tarezo-connect-v1`).digest(); }
 function enc(text: string, owner: string, service: string) {
@@ -47,7 +48,41 @@ async function persistConnect(owner: string, mutate: (ws: Workspace) => Workspac
   });
 }
 
-const serviceSchema = z.enum(["video-tool", "dreamina", "wan22", "capcut", "opencut", "youtube", "meta", "tiktok", "kdp"]);
+const serviceSchema = z.enum(["video-tool", "dreamina", "wan22", "capcut", "opencut", "gemini", "openai", "groq", "openrouter", "deepseek", "youtube", "meta", "tiktok", "kdp"]);
+
+const AI_PROVIDER_CHECK_URLS: Record<AiProviderId, string> = {
+  gemini: "https://generativelanguage.googleapis.com/v1beta/models",
+  openai: "https://api.openai.com/v1/models",
+  groq: "https://api.groq.com/openai/v1/models",
+  openrouter: "https://openrouter.ai/api/v1/key",
+  deepseek: "https://api.deepseek.com/models",
+};
+
+export async function checkAiProviderKey(provider: AiProviderId, secret: string, request: typeof fetch = fetch) {
+  const headers: Record<string, string> = provider === "gemini"
+    ? { "x-goog-api-key": secret }
+    : { Authorization: `Bearer ${secret}` };
+  const response = await request(AI_PROVIDER_CHECK_URLS[provider], {
+    method: "GET",
+    headers,
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) {
+    if (response.status === 401) return { ok: false as const, message: `مفتاح ${AI_PROVIDER_LABELS[provider]} غير مقبول؛ تأكد من نسخه كاملًا.` };
+    if (response.status === 403) return { ok: false as const, message: `رفض ${AI_PROVIDER_LABELS[provider]} هذا الفحص بسبب صلاحيات المفتاح أو قيود المشروع.` };
+    if (response.status === 429) return { ok: false as const, message: `تعذّر الفحص الآن بسبب حدّ الطلبات لدى ${AI_PROVIDER_LABELS[provider]}؛ لم يُرسل أي طلب توليد.` };
+    return { ok: false as const, message: `فشل فحص ${AI_PROVIDER_LABELS[provider]} برمز HTTP ${response.status}. جرّب لاحقًا.` };
+  }
+  let payload: unknown;
+  try { payload = await response.json(); } catch { return { ok: false as const, message: `وصل رد غير مفهوم من ${AI_PROVIDER_LABELS[provider]}.` }; }
+  const record = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
+  const valid = provider === "openrouter"
+    ? !!record.data && typeof record.data === "object"
+    : Array.isArray(provider === "gemini" ? record.models : record.data);
+  if (!valid) return { ok: false as const, message: `لم تكن استجابة ${AI_PROVIDER_LABELS[provider]} بالشكل المتوقع؛ لم نعتبر المفتاح متحققًا.` };
+  return { ok: true as const, message: `قبل ${AI_PROVIDER_LABELS[provider]} طلب فحص القراءة. هذا لا يختبر توليد المحتوى أو صلاحية نموذج بعينه.` };
+}
+
 const ownerOnly = protectedProcedure.use(async ({ ctx, next }) => {
   if (!ENV.ownerOpenId || !ctx.user || ctx.user.openId !== ENV.ownerOpenId) throw new TRPCError({ code: "FORBIDDEN", message: "هذه المساحة خاصة بمالك المشروع فقط" });
   await requireSecondFactor(ctx.req, ctx.user);
@@ -99,6 +134,12 @@ export function createConnectRouter(repository: WorkspaceRepository = databaseWo
         return { ok: true, message: `نجح! ${name}` };
       };
       try {
+        if ((AI_PROVIDER_IDS as readonly string[]).includes(input.service)) {
+          const provider = input.service as AiProviderId;
+          const result = await checkAiProviderKey(provider, secret);
+          if (!result.ok) return result;
+          return verified(`${AI_PROVIDER_LABELS[provider]} — استجاب فحص القراءة بنجاح`);
+        }
         if (input.service === "youtube") {
           const r = await fetch(`https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true&key=${encodeURIComponent(secret)}`, { signal: AbortSignal.timeout(10000) });
           if (!r.ok) return fail(r.status === 400 || r.status === 403 ? "مفتاح غير صالح أو YouTube Data API غير مفعّلة في مشروعك. فعّل الـAPI ثم أعد المحاولة." : `فشل الفحص (رمز ${r.status}). جرّب مجددًا.`);

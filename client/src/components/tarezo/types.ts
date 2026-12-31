@@ -1,6 +1,7 @@
 import type { BookChapter, Category, FlowNode, TaskState, TimingEntry } from '@shared/tarezo';
 import type { ConnectionStatus, ServiceId } from '@shared/tarezo';
 import type { PipEpisodeStatus } from '@shared/pippost';
+import type { AiRouting } from '@shared/ai-routing';
 export type Command =
  | { type: 'createProject'; title: string; category: Category; description: string }
  | { type: 'createWorkflow'; name: string; category: Category }
@@ -9,7 +10,7 @@ export type Command =
  | { type: 'requestRun'; id: string }
  | { type: 'decideApproval'; id: string; decision: 'approved' | 'rejected' }
  | { type: 'setEmergency'; enabled: boolean }
- | { type: 'saveSettings'; ownerPhone: string; dailyBudget: number }
+ | { type: 'saveSettings'; ownerPhone: string; dailyBudget: number; aiRouting?: AiRouting }
  | { type: 'createDraft'; projectId: string; kind: string; brief: string }
  | { type: 'saveBook'; id: string; subtitle: string; chapters: BookChapter[] }
  | { type: 'createTimingPlan'; title: string; weekStart: string; entries: TimingEntry[] }

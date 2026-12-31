@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_AI_ROUTING } from "../shared/ai-routing";
 import { initialWorkspace, runWorkflow, type FlowNode, type Workspace } from "../shared/tarezo";
 import { applyCommand, commandSchema, createOwnerCommandLimiter, type TarezoCommand } from "./tarezo";
 
@@ -398,6 +399,8 @@ describe("Tarezo strict input contract", () => {
     { type: "saveSettings", ownerPhone: "", dailyBudget: Infinity },
     { type: "saveSettings", ownerPhone: "", dailyBudget: NaN },
     { type: "saveSettings", ownerPhone: "", dailyBudget: 1_000_000_001 },
+    { type: "saveSettings", ownerPhone: "", dailyBudget: 0, aiRouting: { ...DEFAULT_AI_ROUTING, pipScenario: { ...DEFAULT_AI_ROUTING.pipScenario, provider: "local" as never } } },
+    { type: "saveSettings", ownerPhone: "", dailyBudget: 0, aiRouting: { ...DEFAULT_AI_ROUTING, books: { ...DEFAULT_AI_ROUTING.books, modelId: "m".repeat(161) } } },
     { type: "saveWorkflow", id: "flow-content", name: "Flow", nodes: [] },
     { type: "saveWorkflow", id: "flow-content", name: "Flow", nodes: [{ id: "n", type: "agent", label: "Agent", description: "", secret: "key" }] },
     { type: "saveWorkflow", id: "flow-content", name: "Flow", nodes: [{ id: "n", type: "agent", label: "A", description: "", connectionId: "unknown-service" }] },
@@ -439,6 +442,15 @@ describe("Tarezo strict input contract", () => {
     expect(commandSchema.parse({ type: "createWorkflow", name: "  اسم  ", category: "kids" })).toMatchObject({ name: "اسم" });
     expect(commandSchema.parse({ type: "saveBook", id: "book-1", subtitle: "  عنوان فرعي  ", chapters: [{ id: "c1", heading: "  فصل  ", body: "  نص  " }] })).toEqual({ type: "saveBook", id: "book-1", subtitle: "عنوان فرعي", chapters: [{ id: "c1", heading: "فصل", body: "نص" }] });
     expect(commandSchema.parse({ type: "decideTimingPlan", id: "plan-1", decision: "approved" })).toEqual({ type: "decideTimingPlan", id: "plan-1", decision: "approved", removeEntryIds: [] });
+  });
+  it("validates and stores editable provider/model routing in workspace settings", () => {
+    const aiRouting = structuredClone(DEFAULT_AI_ROUTING);
+    aiRouting.pipScenario.modelId = "gemini-2.5-flash";
+    aiRouting.books = { provider: "openrouter", modelId: "openai/gpt-4o-mini", fallbackProvider: "deepseek", fallbackModelId: "deepseek-chat" };
+    const command = commandSchema.parse({ type: "saveSettings", ownerPhone: "", dailyBudget: 0, aiRouting });
+    const saved = applyCommand(initialWorkspace(), command);
+    expect(saved.settings.aiRouting).toEqual(aiRouting);
+    expect(saved.activity[0].detail).toContain("توزيع الموديلات إعداد محفوظ");
   });
 });
 

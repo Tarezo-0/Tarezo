@@ -1,3 +1,5 @@
+import type { AiRouting } from "./ai-routing";
+
 export type Category = 'content' | 'books' | 'kids' | 'fashion';
 export type NodeType = 'trigger' | 'research' | 'agent' | 'review' | 'publish' | 'condition' | 'set' | 'note';
 export type FlowNode = { id: string; type: NodeType; label: string; description: string; config?: Record<string, string>; connectionId?: ServiceId; enabled?: boolean };
@@ -84,4 +86,4 @@ export function runWorkflow(nodes: FlowNode[], connections: ConnectionState[] = 
  }
  return { status, steps };
 }
-export type Workspace = { revision: number; projects: Project[]; workflows: Workflow[]; approvals: Approval[]; activity: Activity[]; artifacts: Artifact[]; settings: { emergencyStop: boolean; ownerPhone: string; dailyBudget: number }; timingPlans?: TimingPlan[]; taskStates?: TaskState[]; connections?: ConnectionState[]; executions?: Execution[]; pipData?: import("./pippost").PipData; connectData?: import("./connect").ConnectData; };
+export type Workspace = { revision: number; projects: Project[]; workflows: Workflow[]; approvals: Approval[]; activity: Activity[]; artifacts: Artifact[]; settings: { emergencyStop: boolean; ownerPhone: string; dailyBudget: number; aiRouting?: AiRouting }; timingPlans?: TimingPlan[]; taskStates?: TaskState[]; connections?: ConnectionState[]; executions?: Execution[]; pipData?: import("./pippost").PipData; connectData?: import("./connect").ConnectData; };
