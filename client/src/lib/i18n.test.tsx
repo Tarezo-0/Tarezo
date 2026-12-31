@@ -56,6 +56,15 @@ describe("public UI locale", () => {
     );
     expect(t("__proto__")).toBe("__proto__");
   });
+  it("translates generation credit warnings and server-reported model results", () => {
+    setLocale("en");
+    expect(t("سيُرسل اختبار توليد قصير واحد بعد تأكيدك؛ قد يستهلك قدرًا بسيطًا من رصيد المزود. لا إعادة محاولة تلقائية ولا نحتفظ بالنص المُولّد."))
+      .toContain("small amount of provider credits");
+    expect(t("سيُرسل طلب توليد قصير واحد إلى {0} للمهمة {1} باستخدام الموديل {2}. قد يستهلك قدرًا بسيطًا من رصيد المزود. لن نعيد الطلب تلقائيًا أو نحفظ النص. هل تريد المتابعة؟", ["Groq", "Quick tasks", "model-x"]))
+      .toContain("Continue?");
+    expect(tSystem("نجح اختبار التوليد الصغير مع Groq. لم نحتفظ بالنص المُولّد."))
+      .toBe("The small generation test succeeded with Groq. Generated text was not retained.");
+  });
   it("interpolates count templates in either language", () => {
     expect(t("{0} خطوات", [4])).toBe("4 خطوات");
     setLocale("en");

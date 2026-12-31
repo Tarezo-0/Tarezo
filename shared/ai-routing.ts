@@ -9,6 +9,15 @@ export const AI_PROVIDER_LABELS: Record<AiProviderId, string> = {
   deepseek: "DeepSeek",
 };
 
+export const AI_TASK_IDS = ["pipScenario", "books", "quickTasks"] as const;
+export type AiTaskId = (typeof AI_TASK_IDS)[number];
+
+export const AI_TASK_LABELS: Record<AiTaskId, string> = {
+  pipScenario: "سيناريو Pip Post",
+  books: "كتابة الكتب",
+  quickTasks: "المهام السريعة",
+};
+
 export type AiTaskRoute = {
   provider: AiProviderId;
   modelId: string;
@@ -16,11 +25,7 @@ export type AiTaskRoute = {
   fallbackModelId: string;
 };
 
-export type AiRouting = {
-  pipScenario: AiTaskRoute;
-  books: AiTaskRoute;
-  quickTasks: AiTaskRoute;
-};
+export type AiRouting = Record<AiTaskId, AiTaskRoute>;
 
 export const DEFAULT_AI_ROUTING: AiRouting = {
   pipScenario: { provider: "gemini", modelId: "", fallbackProvider: "openrouter", fallbackModelId: "" },

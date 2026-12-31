@@ -10,7 +10,7 @@ import { protectedProcedure, router } from "./_core/trpc";
 import { requireSecondFactor } from "./security";
 import { getDb } from "./db";
 import { databaseWorkspaceRepository, type WorkspaceRepository } from "./tarezo";
-import { AI_PROVIDER_IDS, AI_PROVIDER_LABELS, type AiProviderId } from "../shared/ai-routing";
+import { AI_PROVIDER_IDS, AI_PROVIDER_LABELS, AI_TASK_IDS, DEFAULT_AI_ROUTING, type AiProviderId, type AiRouting, type AiTaskId } from "../shared/ai-routing";
 
 export const CONNECT_SERVICES: ConnectServiceId[] = ["video-tool", "dreamina", "wan22", "capcut", "opencut", "gemini", "openai", "groq", "openrouter", "deepseek", "youtube", "meta", "tiktok", "kdp"];
 
@@ -81,6 +81,86 @@ export async function checkAiProviderKey(provider: AiProviderId, secret: string,
     : Array.isArray(provider === "gemini" ? record.models : record.data);
   if (!valid) return { ok: false as const, message: `لم تكن استجابة ${AI_PROVIDER_LABELS[provider]} بالشكل المتوقع؛ لم نعتبر المفتاح متحققًا.` };
   return { ok: true as const, message: `قبل ${AI_PROVIDER_LABELS[provider]} طلب فحص القراءة. هذا لا يختبر توليد المحتوى أو صلاحية نموذج بعينه.` };
+}
+
+type GenerationTestResult = { ok: boolean; message: string; modelReported: string | null };
+const generationFailure = (message: string): GenerationTestResult => ({ ok: false, message, modelReported: null });
+
+export function resolveAiTaskModel(routing: AiRouting | undefined, task: AiTaskId, provider: AiProviderId) {
+  const route = (routing ?? DEFAULT_AI_ROUTING)[task];
+  const source = route.provider === provider ? "primary" : route.fallbackProvider === provider ? "fallback" : null;
+  const modelId = source === "primary" ? route.modelId.trim() : source === "fallback" ? route.fallbackModelId.trim() : "";
+  if (!source) return { ok: false as const, message: "هذا المزود غير مربوط بالمهمة المحددة. عدّل توجيه المهمة في الإعدادات." };
+  if (!modelId) return { ok: false as const, message: "لم يُحفظ معرّف موديل لهذه المهمة والمزود. أضفه من الإعدادات أولًا." };
+  if (modelId.length > 160) return { ok: false as const, message: "معرّف الموديل المحفوظ يتجاوز الحد المسموح؛ صحّحه في الإعدادات." };
+  return { ok: true as const, modelId, source };
+}
+
+function objectRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+function generatedText(provider: AiProviderId, payload: Record<string, unknown>): string {
+  if (provider === "gemini") {
+    const candidates = Array.isArray(payload.candidates) ? payload.candidates : [];
+    const content = objectRecord(objectRecord(candidates[0])?.content);
+    const parts = Array.isArray(content?.parts) ? content.parts : [];
+    return parts.map(objectRecord).map(part => typeof part?.text === "string" ? part.text : "").join("").trim();
+  }
+  if (provider === "openai") {
+    const output = Array.isArray(payload.output) ? payload.output : [];
+    return output.flatMap(item => {
+      const message = objectRecord(item);
+      const content = Array.isArray(message?.content) ? message.content : [];
+      return content.map(objectRecord).filter(part => part?.type === "output_text").map(part => typeof part?.text === "string" ? part.text : "");
+    }).join("").trim();
+  }
+  const choices = Array.isArray(payload.choices) ? payload.choices : [];
+  const message = objectRecord(objectRecord(choices[0])?.message);
+  return typeof message?.content === "string" ? message.content.trim() : "";
+}
+
+export async function runAiProviderGenerationTest(provider: AiProviderId, modelId: string, secret: string, request: typeof fetch = fetch): Promise<GenerationTestResult> {
+  const prompt = "Reply with one word: OK.";
+  const endpoint = provider === "gemini"
+    ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`
+    : provider === "openai"
+      ? "https://api.openai.com/v1/responses"
+      : provider === "groq"
+        ? "https://api.groq.com/openai/v1/chat/completions"
+        : provider === "openrouter"
+          ? "https://openrouter.ai/api/v1/chat/completions"
+          : "https://api.deepseek.com/chat/completions";
+  const headers: Record<string, string> = provider === "gemini"
+    ? { "Content-Type": "application/json", "x-goog-api-key": secret }
+    : { "Content-Type": "application/json", Authorization: `Bearer ${secret}` };
+  const body = provider === "gemini"
+    ? { contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 16 } }
+    : provider === "openai"
+      ? { model: modelId, input: prompt, max_output_tokens: 16 }
+      : provider === "groq"
+        ? { model: modelId, messages: [{ role: "user", content: prompt }], max_completion_tokens: 16 }
+        : { model: modelId, messages: [{ role: "user", content: prompt }], max_tokens: 16 };
+  try {
+    const response = await request(endpoint, { method: "POST", headers, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) });
+    if (!response.ok) {
+      if (response.status === 401) return generationFailure(`رفض ${AI_PROVIDER_LABELS[provider]} المفتاح؛ راجع المفتاح المحفوظ.`);
+      if (response.status === 402) return generationFailure("رفض المزود الطلب برمز 402؛ قد يرتبط ذلك برصيد أو قيد حساب. لم نعرض تفاصيل الرد.");
+      if (response.status === 403) return generationFailure(`رفض ${AI_PROVIDER_LABELS[provider]} الطلب بسبب صلاحية أو قيد وصول.`);
+      if (response.status === 404) return generationFailure(`لم يجد ${AI_PROVIDER_LABELS[provider]} الموديل أو المسار المطلوب؛ راجع معرّف الموديل في الإعدادات.`);
+      if (response.status === 429) return generationFailure(`رفض ${AI_PROVIDER_LABELS[provider]} الطلب بسبب حدّ الاستخدام؛ لم تتم إعادة المحاولة.`);
+      return generationFailure(`فشل طلب ${AI_PROVIDER_LABELS[provider]} برمز HTTP ${response.status}. لم نعرض جسم الرد.`);
+    }
+    let payload: unknown;
+    try { payload = await response.json(); } catch { return generationFailure(`أعاد ${AI_PROVIDER_LABELS[provider]} ردًا غير مفهوم؛ لم نعتبر الاختبار ناجحًا.`); }
+    const record = objectRecord(payload);
+    if (!record || !generatedText(provider, record)) return generationFailure(`وصل رد ناجح من ${AI_PROVIDER_LABELS[provider]} لكن لم يظهر نص توليد صالح؛ لم نعتبر الاختبار ناجحًا.`);
+    const rawModel = provider === "gemini" ? record.modelVersion : record.model;
+    const modelReported = typeof rawModel === "string" && rawModel.trim() ? rawModel.trim().slice(0, 160) : null;
+    return { ok: true, message: `نجح اختبار التوليد الصغير مع ${AI_PROVIDER_LABELS[provider]}. لم نحتفظ بالنص المُولّد.`, modelReported };
+  } catch {
+    return generationFailure(`تعذر الاتصال بـ${AI_PROVIDER_LABELS[provider]} أو انتهت مهلة الاختبار. لم تتم إعادة المحاولة.`);
+  }
 }
 
 const ownerOnly = protectedProcedure.use(async ({ ctx, next }) => {
@@ -162,6 +242,18 @@ export function createConnectRouter(repository: WorkspaceRepository = databaseWo
       } catch {
         return fail("تعذر الاتصال بالخدمة. تحقق من الإنترنت ثم اضغط فحص مجددًا.");
       }
+    }),
+    testGeneration: ownerOnly.input(z.object({ service: z.enum(AI_PROVIDER_IDS), task: z.enum(AI_TASK_IDS) }).strict()).mutation(async ({ ctx, input }) => {
+      const ws = await repository.read(ctx.user.openId);
+      if (ws.settings.emergencyStop) return generationFailure("الإيقاف الطارئ مفعّل؛ لم يُرسل أي طلب إلى مزود الذكاء الاصطناعي.");
+      const provider = input.service as AiProviderId;
+      const selected = resolveAiTaskModel(ws.settings.aiRouting, input.task, provider);
+      if (!selected.ok) return generationFailure(selected.message);
+      const saved = ws.connectData?.[provider];
+      if (!saved?.secretCipher) return generationFailure(`لا يوجد مفتاح مشفّر محفوظ لـ${AI_PROVIDER_LABELS[provider]}. احفظ المفتاح أولًا.`);
+      let secret: string;
+      try { secret = dec(saved.secretCipher, ctx.user.openId, provider); } catch { return generationFailure("تعذر فك المفتاح المشفّر؛ احفظ مفتاح المزود من جديد."); }
+      return runAiProviderGenerationTest(provider, selected.modelId, secret);
     }),
   });
 }

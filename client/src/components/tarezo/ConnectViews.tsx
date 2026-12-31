@@ -1,4 +1,4 @@
-import { t } from "@/lib/i18n";
+import { t, tSystem } from "@/lib/i18n";
 import { useState } from "react";
 import type { Workspace } from "@shared/tarezo";
 import type { ConnectServiceId } from "@shared/connect";
@@ -7,7 +7,8 @@ import { PageHeading } from "./WorkViews";
 import type { Execute } from "./types";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
-import { ArrowLeft, Check, ExternalLink, KeyRound, Loader2, Play } from "lucide-react";
+import { ArrowLeft, Check, ExternalLink, KeyRound, Loader2, Play, Sparkles } from "lucide-react";
+import { AI_PROVIDER_IDS, AI_TASK_IDS, AI_TASK_LABELS, DEFAULT_AI_ROUTING, type AiProviderId, type AiTaskId } from "@shared/ai-routing";
 
 type Props = { data: Workspace; navigate: (path: string) => void; execute: Execute; pending: boolean; onCreate: (kind: "project" | "workflow" | "draft") => void; onApproval: (a: Workspace["approvals"][number]) => void; onProject: (p: Workspace["projects"][number]) => void };
 type Step = { label: string; hint: string; url: string; cta: string; paste?: boolean };
@@ -112,12 +113,23 @@ function ServiceCard({ svc, p }: { svc: Service; p: Props }) {
   const current = step ?? saved?.step ?? 0;
   const [secret, setSecret] = useState("");
   const [result, setResult] = useState("");
+  const routing = p.data.settings.aiRouting ?? DEFAULT_AI_ROUTING;
+  const defaultTestTask = AI_TASK_IDS.find(task => routing[task].provider === svc.id || routing[task].fallbackProvider === svc.id) ?? "pipScenario";
+  const [testTask, setTestTask] = useState<AiTaskId>(defaultTestTask);
+  const [generationResult, setGenerationResult] = useState<{ ok: boolean; message: string; modelReported: string | null } | null>(null);
   const setStepMut = trpc.connect.setStep.useMutation({ onSuccess: () => utils.connect.state.invalidate() });
   const saveMut = trpc.connect.saveSecret.useMutation({ onSuccess: () => { utils.connect.state.invalidate(); toast.success(t("حُفظ المفتاح مشفّرًا.")); } });
   const checkMut = trpc.connect.check.useMutation({
     onSuccess: d => { setResult(d.message); utils.connect.state.invalidate(); if (d.ok) toast.success(d.message); else toast.error(d.message); },
     onError: e => setResult(e.message),
   });
+  const generationMut = trpc.connect.testGeneration.useMutation({
+    onSuccess: data => setGenerationResult(data),
+    onError: () => setGenerationResult({ ok: false, message: t("تعذر تنفيذ اختبار التوليد. تحقق من الإعدادات ثم أعد المحاولة."), modelReported: null }),
+  });
+  const isAiProvider = (AI_PROVIDER_IDS as readonly string[]).includes(svc.id);
+  const selectedRoute = routing[testTask];
+  const configuredModel = selectedRoute.provider === svc.id ? selectedRoute.modelId : selectedRoute.fallbackProvider === svc.id ? selectedRoute.fallbackModelId : "";
   const total = svc.steps.length;
   const done = current >= total - 1 && !!saved?.verifiedName;
   const statusText = svc.manualGuide ? t("مرشد يدوي — غير مربوط") : saved?.verifiedName ? t("مربوط ويعمل") : current > 0 || saved?.hasSecret ? t("بانتظار خطوتك") : t("غير مربوط");
@@ -158,6 +170,33 @@ function ServiceCard({ svc, p }: { svc: Service; p: Props }) {
             {saved?.hasSecret && <Badge tone="green">{t("مفتاح محفوظ مشفّرًا")}</Badge>}
           </div>
           {result && <p style={{ fontSize: 12 }}>{checkMut.isPending ? <Loader2 size={14} /> : null} {result}</p>}
+        </div>
+      )}
+      {isAiProvider && (
+        <div style={{ display: "grid", gap: 8, marginTop: 12, padding: 12, border: "1px solid var(--border)", borderRadius: 10 }}>
+          <label style={{ fontSize: 12 }}>{t("اختر المهمة التي تريد اختبارها")}
+            <select className="field" value={testTask} onChange={e => { setTestTask(e.target.value as AiTaskId); setGenerationResult(null); }}>
+              {AI_TASK_IDS.map(task => <option key={task} value={task}>{t(AI_TASK_LABELS[task])}</option>)}
+            </select>
+          </label>
+          <p style={{ margin: 0, fontSize: 12 }}>{t("الموديل المرتبط بهذه المهمة: {0}", [configuredModel || t("غير محدد")])}</p>
+          <p style={{ margin: 0, fontSize: 12, color: "var(--amber)" }}>{t("سيُرسل اختبار توليد قصير واحد بعد تأكيدك؛ قد يستهلك قدرًا بسيطًا من رصيد المزود. لا إعادة محاولة تلقائية ولا نحتفظ بالنص المُولّد.")}</p>
+          <button className="btn small" disabled={generationMut.isPending || !saved?.hasSecret} onClick={() => {
+            const confirmed = window.confirm(t("سيُرسل طلب توليد قصير واحد إلى {0} للمهمة {1} باستخدام الموديل {2}. قد يستهلك قدرًا بسيطًا من رصيد المزود. لن نعيد الطلب تلقائيًا أو نحفظ النص. هل تريد المتابعة؟", [svc.title, t(AI_TASK_LABELS[testTask]), configuredModel || t("غير محدد")]));
+            if (!confirmed) return;
+            setGenerationResult(null);
+            generationMut.mutate({ service: svc.id as AiProviderId, task: testTask });
+          }}><Sparkles size={14} /> {generationMut.isPending ? t("جارٍ اختبار توليد صغير…") : t("اختبار توليد صغير")}</button>
+          {generationResult && (
+            <div role="status" aria-live="polite" style={{ fontSize: 12 }}>
+              <p style={{ margin: 0 }}>{tSystem(generationResult.message)}</p>
+              {generationResult.ok && generationResult.modelReported
+                ? <p style={{ margin: "5px 0 0" }}>{t("اسم الموديل كما أبلغ به رد المزود: {0}", [generationResult.modelReported])}</p>
+                : generationResult.ok
+                  ? <p style={{ margin: "5px 0 0" }}>{t("لم يتضمن رد المزود اسم موديل؛ لم نخمنه.")}</p>
+                  : null}
+            </div>
+          )}
         </div>
       )}
       <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
